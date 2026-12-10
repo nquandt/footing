@@ -1,0 +1,37 @@
+- id: agents-md.present
+  title: Agent context file exists
+  action: Add an AGENTS.md
+  category: agent-readiness
+  level: 1
+  required: true
+  topic: agents-md
+  type: file-exists
+  with:
+    paths: ["AGENTS.md", "**/AGENTS.md"]
+    rootRequired: true
+  explain:
+    pass: "Found {{matches[0]}}."
+    fail: "No AGENTS.md at the repository root."
+
+# Graded by the judge (ADR-0018). Not required until calibration (F2.4) passes: with no model configured every repo
+# would read `unknown` here, and an unknown required check holds the level at 0.
+- id: agents-md.accurate
+  title: AGENTS.md matches this repo
+  action: Fix what the review found in AGENTS.md
+  category: agent-readiness
+  level: 1
+  topic: agents-md
+  dependsOn: [agents-md.present]
+  severity: medium
+  onUnavailable: unknown
+  type: agent-judgment
+  with:
+    rubric: rubrics/agents-md.yaml
+    skill: agents-md-grader
+    files: ["AGENTS.md"]
+    facts: [tech.*, repo.archetype, files.present]
+    thresholds: { pass: 0.75, warn: 0.5 }
+  explain:
+    pass: "AGENTS.md scores {{score}}: {{summary}}"
+    warn: "AGENTS.md scores {{score}}: {{summary}}"
+    fail: "AGENTS.md scores {{score}}: {{summary}}"

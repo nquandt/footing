@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rulePackId",
+    "repoUrl",
+    "ref"
+  ],
+  "properties": {
+    "rulePackId": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 100,
+      "description": "<pack id>@<version>: pack.yaml's metadata.id and metadata.version."
+    },
+    "rulePackRepo": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 300,
+      "description": "The https URL of the repository that holds the rule pack in rulepacks/<pack id>/."
+    },
+    "rulePackRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The tag of rulePackRepo to read the pack at. Absent: rulepacks/<pack id>/v<version>."
+    },
+    "repoUrl": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 300,
+      "description": "The https URL of the repository to grade."
+    },
+    "branch": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "The branch the commit is on (for the record)."
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 7,
+      "maxLength": 64,
+      "description": "The commit to grade."
+    }
+  }
+}

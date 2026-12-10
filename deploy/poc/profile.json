@@ -1,0 +1,6 @@
+{
+  "$comment": "The POC's deploy profile (docs/deploy.md#the-profile): identifiers only. tenantId, clientId, admins, the GitHub App ids, the Azure DevOps identity and agentPlaneUrl come from the deploy workflow's environment (FOOTING_TENANT_ID, FOOTING_CLIENT_ID and the others).",
+  "resourceGroup": "rg-footing",
+  "location": "centralus",
+  "footingConfig": "footing.config.yaml"
+}

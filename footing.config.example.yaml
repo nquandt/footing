@@ -1,0 +1,109 @@
+# Copy to footing.config.yaml (git-ignored) and edit. Format: docs/specs/configuration.md;
+# connections use the seed format of docs/specs/connectors.md. Secrets never go in this file:
+# credentialRef names an environment variable (env:NAME), or kv://name, read from $NAME upper-cased.
+
+server: { port: 8080, hostname: 127.0.0.1 }
+store: { kind: sqlite, path: .data/footing.db } # relative paths resolve from this file's directory
+queue: { kind: inprocess, concurrency: 4 }
+
+# How assess collects repo content (ADR-0019). Needs `git` on PATH for mode: clone.
+collect:
+  mode: clone # clone | api (REST tree + one call per file; the fallback)
+  blobLimitBytes: 524288 # files over 512 KiB are listed, not fetched
+  maxRepoBytes: 2147483648 # repos over 2 GiB (size from discovery) use the API path and are reported
+  concurrentClones: 4 # per connection
+  refreshDays: 7 # re-collect unchanged repos once a week, spread by repo (assess --force: all now)
+# The per-connection request budget and ETag cache.
+http: { headroom: 0.2, maxConcurrent: 20, maxPerMinute: 600, etags: true }
+
+# The judge is an agent run on Agent Plane (docs/specs/configuration.md). Footing makes no direct model call.
+# Default: client { kind: none } (judged checks read "unknown").
+# agent:
+#   client:
+#     kind: http
+#     baseUrl: https://<agent plane>
+#     auth: { type: managed-identity, clientId: env:FOOTING_ID_CLIENT_ID, audience: api://<agent plane app> }
+#     # locally: { type: api-key, secretRef: env:AGENT_RUN_TOKEN } or { type: none }
+#   judge:
+#     agent: footing
+#     persona: reader
+#     # Required with a client: the repository that holds rulepacks/<id>/, tagged rulepacks/<id>/v<version>.
+#     rulePacks: { repo: https://github.com/<owner>/<repo> } # tag: "rulepacks/{id}/v{version}" (default)
+#     timeoutSeconds: 600
+#     staleMarginSeconds: 600 # stale: not ended by the run's deadlineAt + this
+#     dailyRunCap: 500
+#     # Optional run webhooks (polling stays the default and the fallback). The server's /hooks/agent-runs.
+#     # callback:
+#     #   url: https://<footing host>/hooks/agent-runs
+#     #   # Agent Plane calls with an app-only Entra token from its managed identity, through Easy Auth (nothing excluded).
+#     #   allowedCallers: [<agent plane MI client id>] # required with identity.kind easyauth
+#     #   role: Footing.Webhook # the app role assigned to that identity (default)
+#     #   secretRef: env:AGENT_RUN_WEBHOOK_SECRET # optional: the whsec_... secret; set, the signature is checked too
+#     #   fallbackPollSeconds: 300
+#     #   checkSeconds: 10
+
+connections:
+  # A GitHub organization…
+  - id: gh-contoso
+    kind: github
+    displayName: GitHub · contoso
+    config:
+      host: github.com # or ghe.example.com (GHES), or <sub>.ghe.com
+      apiUrl: https://api.github.com # optional; derived from host when omitted
+      org: contoso
+      auth: { type: pat }
+    credentialRef: env:GITHUB_TOKEN
+
+  # …or a personal account (with your own token this includes your private repos).
+  - id: gh-me
+    kind: github
+    config: { user: your-github-login, auth: { type: pat } }
+    credentialRef: env:GITHUB_TOKEN
+
+  # An Azure DevOps organization, limited to some projects (["*"] = all you can see).
+  # auth: pat    → Basic auth with $AZURE_DEVOPS_PAT (default credentialRef)
+  # auth: bearer → an Entra access token in $AZURE_DEVOPS_TOKEN, e.g.
+  #   export AZURE_DEVOPS_TOKEN=$(az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv)
+  # auth: { type: managed-identity, clientId: <client id or env:NAME> } → deployed only (Container Apps identity
+  #   endpoint); see docs/deploy.md#azure-devops-with-a-managed-identity
+  - id: ado-contoso
+    kind: azure-devops
+    config:
+      organization: contoso
+      projects: [Payments]
+      auth: { type: bearer }
+    credentialRef: env:AZURE_DEVOPS_TOKEN
+
+  # A checkout on disk (no token needed).
+  - id: local-footing
+    kind: local
+    config: { path: . }
+    enabled: false
+
+# Teams (config as code). A repo belongs to a team when its CODEOWNERS default owners name one of `owners`,
+# or its key matches one of `repos` (* matches anything). A person is in a team through one of `groups`
+# (Entra group ids). `targetLevel` is the team's goal: it changes what Footing suggests, never a score.
+# teams:
+#   - id: payments
+#     name: Payments
+#     owners: ["@contoso/payments"]
+#     repos: ["ado:dev.azure.com/contoso/Payments/*"]
+#     groups: ["<entra-group-id>"]
+#     targetLevel: 1
+#     contacts: [payments-leads@contoso.example]
+
+# Deployed (identity.kind easyauth): signing in gives no role. Roles come from the sign-in app's app roles
+# (Footing.Viewer, Footing.Contributor, Footing.Admin) or these lists; app-only tokens never get one on /api
+# (docs/deploy.md#who-can-use-footing).
+# identity:
+#   kind: easyauth
+#   admins: ["<entra object id>"]          # UPNs still work in this release (deprecated, startup warning)
+#   adminGroups: ["<entra group id>"]
+#   allowedPrincipals: ["<entra object id>"] # viewer + contributor
+#   allowedGroups: ["<entra group id>"]      # viewer + contributor (needs the groups claim)
+#   allowAnyTenantUser: false                # true: everyone signed in to the tenant (the behaviour of 0.2.0 and earlier)
+
+# Local dev only: mock users the web app's "view as" picker switches between. Team ids become `team:<id>` groups.
+# identity:
+#   users:
+#     - { userId: ada, displayName: "Ada · Payments engineer", teams: [payments] }

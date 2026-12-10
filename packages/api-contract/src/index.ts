@@ -1,0 +1,385 @@
+import { CheckStatus, LevelState, REASON_MAX, SuggestionState, Visibility } from "@footing/domain";
+import { z } from "zod";
+
+// HTTP contract shared by apps/server and apps/web (docs/specs/api.md). Phase 0.5: the inventory
+// endpoint. OpenAPI generation (@hono/zod-openapi) comes with the next endpoints.
+
+export const CheckResultDto = z.object({ checkId: z.string(), status: CheckStatus, reason: z.string() });
+
+export const AssessmentDto = z.object({
+  id: z.string(),
+  packId: z.string(),
+  packVersion: z.string(),
+  createdAt: z.string(),
+  level: z.number().int(),
+  levelState: LevelState,
+  checks: z.array(CheckResultDto),
+});
+
+export const RepoListItem = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  url: z.string(),
+  platform: z.string(),
+  connection: z.object({ id: z.string(), displayName: z.string() }),
+  namespace: z.string(),
+  archived: z.boolean(),
+  disabled: z.boolean(),
+  visibility: Visibility.nullable(),
+  defaultBranch: z.string().nullable(),
+  lastChangedAt: z.string().nullable(),
+  tech: z.array(z.string()),
+  codeowners: z.object({ path: z.string().nullable(), defaultOwners: z.array(z.string()) }).nullable(),
+  assessment: AssessmentDto.nullable(),
+  /** Ids of the configured teams that own the repo (CODEOWNERS handles or repo patterns). */
+  teams: z.array(z.string()),
+});
+export type RepoListItem = z.infer<typeof RepoListItem>;
+
+export const RepoListResponse = z.object({ items: z.array(RepoListItem), nextCursor: z.string().nullable() });
+export type RepoListResponse = z.infer<typeof RepoListResponse>;
+
+export const RepoListQuery = z.object({
+  connection: z.string().optional(),
+  q: z.string().optional(),
+  archived: z.enum(["true", "false"]).optional(),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(200),
+});
+
+export const Problem = z.object({
+  type: z.string(),
+  title: z.string(),
+  status: z.number().int(),
+  detail: z.string().optional(),
+});
+export type Problem = z.infer<typeof Problem>;
+
+// ---- Repo detail (GET /api/v1/repos/{id}) ----
+
+export const FactDto = z.object({
+  key: z.string(),
+  value: z.unknown(),
+  source: z.string(),
+  observedAt: z.string(),
+  confidence: z.string().nullable(),
+});
+export type FactDto = z.infer<typeof FactDto>;
+
+export const CheckDetailDto = CheckResultDto.extend({
+  title: z.string(),
+  category: z.string(),
+  level: z.number().int().nullable(),
+  required: z.boolean(),
+  topic: z.string().nullable(),
+  evidence: z.unknown(),
+});
+export type CheckDetailDto = z.infer<typeof CheckDetailDto>;
+
+export const AssessmentPointDto = z.object({
+  id: z.string(),
+  packId: z.string(),
+  packVersion: z.string(),
+  level: z.number().int(),
+  levelState: LevelState,
+  counts: z.record(z.string(), z.number()),
+  createdAt: z.string(),
+});
+export type AssessmentPointDto = z.infer<typeof AssessmentPointDto>;
+
+export const CollectJobDto = z.object({
+  id: z.string(),
+  repoId: z.string(),
+  repoKey: z.string().nullable(),
+  connectionId: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string(),
+  status: z.enum(["collected", "skipped", "deferred", "failed"]),
+  reason: z.string(),
+  mode: z.enum(["clone", "api", "none"]),
+  apiCalls: z.number(),
+  apiNotModified: z.number(),
+  gitRequests: z.number(),
+  bytesFetched: z.number(),
+  durationMs: z.number(),
+  headSha: z.string().nullable(),
+  notBefore: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type CollectJobDto = z.infer<typeof CollectJobDto>;
+
+export const RepoDetail = RepoListItem.extend({
+  fork: z.boolean(),
+  sizeKb: z.number().nullable(),
+  firstSeenAt: z.string(),
+  snapshot: z.object({ id: z.string(), commitSha: z.string().nullable(), collectedAt: z.string() }).nullable(),
+  checks: z.array(CheckDetailDto),
+  facts: z.array(FactDto),
+  history: z.array(AssessmentPointDto),
+  jobs: z.array(CollectJobDto),
+});
+export type RepoDetail = z.infer<typeof RepoDetail>;
+
+// ---- Rule packs and topics ----
+
+export const TopicSummaryDto = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** The topic's "Why it helps" section: shown inline next to each check. */
+  why: z.string(),
+  effort: z.string().nullable(),
+  riskAdopt: z.string().nullable(),
+  riskNotAdopt: z.string().nullable(),
+  /** How much of the change an agent can make: draft | draft-with-input | guided | outside-repo. */
+  remedy: z.string(),
+});
+export type TopicSummaryDto = z.infer<typeof TopicSummaryDto>;
+
+export const TopicDto = TopicSummaryDto.extend({
+  body: z.string(),
+  blastRadius: z.string().nullable(),
+  links: z.array(z.object({ title: z.string(), url: z.string() })),
+});
+export type TopicDto = z.infer<typeof TopicDto>;
+
+export const RulePackDto = z.object({
+  id: z.string(),
+  version: z.string(),
+  title: z.string(),
+  digest: z.string(),
+  owners: z.array(z.string()),
+  levels: z.array(z.object({ id: z.number(), name: z.string(), summary: z.string().nullable() })),
+  categories: z.array(z.object({ id: z.string(), levelled: z.boolean() })),
+  checks: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      action: z.string().nullable(),
+      category: z.string(),
+      level: z.number().nullable(),
+      required: z.boolean(),
+      topic: z.string().nullable(),
+      severity: z.string(),
+      type: z.string(),
+    }),
+  ),
+  topics: z.array(TopicSummaryDto),
+});
+export type RulePackDto = z.infer<typeof RulePackDto>;
+
+// ---- Rollups (GET /api/v1/rollups/company?connection=&namespace=) ----
+
+export const RollupQuery = z.object({
+  connection: z.string().optional(),
+  namespace: z.string().optional(),
+  team: z.string().optional(),
+});
+
+export const RollupDto = z.object({
+  scope: z.object({ connection: z.string().nullable(), namespace: z.string().nullable(), team: z.string().nullable() }),
+  repos: z.number(),
+  assessed: z.number(),
+  archived: z.number(),
+  levels: z.array(z.object({ level: z.number(), confirmed: z.number(), unconfirmed: z.number() })),
+  checks: z.array(z.object({ checkId: z.string(), title: z.string(), counts: z.record(z.string(), z.number()) })),
+  signals: z.object({
+    noCodeowners: z.number(),
+    noDefaultOwner: z.number(),
+    noAgentsMd: z.number(),
+    quiet: z.number(),
+    notAssessed: z.number(),
+  }),
+  /** Per day: repos at each level (latest assessment on or before that day). */
+  trend: z.array(z.object({ date: z.string(), levels: z.record(z.string(), z.number()), assessed: z.number() })),
+  /** First day each rule-pack version was used. */
+  packMarkers: z.array(z.object({ date: z.string(), packId: z.string(), version: z.string() })),
+  /** Configured teams in this scope, in name order: repos and how many are at the team's own target level. */
+  teams: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      targetLevel: z.number(),
+      repos: z.number(),
+      assessed: z.number(),
+      atTarget: z.number(),
+    }),
+  ),
+  namespaces: z.array(
+    z.object({
+      connection: z.string(),
+      namespace: z.string(),
+      repos: z.number(),
+      assessed: z.number(),
+      atLevel1: z.number(),
+      opportunities: z.number(),
+    }),
+  ),
+});
+export type RollupDto = z.infer<typeof RollupDto>;
+
+// ---- Migration (GET /api/v1/migration) ----
+
+export const MigrationDto = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      key: z.string(),
+      name: z.string(),
+      url: z.string(),
+      project: z.string(),
+      archived: z.boolean(),
+      lastChangedAt: z.string().nullable(),
+      owners: z.array(z.string()),
+      /** Not tracked yet (Phase 4): every repo is `untracked` until a status is recorded. */
+      status: z.enum(["untracked"]),
+      level: z.number().nullable(),
+    }),
+  ),
+  projects: z.array(z.object({ project: z.string(), repos: z.number(), archived: z.number(), quiet: z.number() })),
+});
+export type MigrationDto = z.infer<typeof MigrationDto>;
+
+// ---- Admin ----
+
+export const ConnectionDto = z.object({
+  id: z.string(),
+  kind: z.string(),
+  displayName: z.string(),
+  host: z.string(),
+  scope: z.string(),
+  role: z.string(),
+  enabled: z.boolean(),
+  /** Where the credential comes from (`env:NAME`), never its value. */
+  credentialRef: z.string().nullable(),
+  repos: z.number(),
+  archived: z.number(),
+  lastCollectedAt: z.string().nullable(),
+});
+export type ConnectionDto = z.infer<typeof ConnectionDto>;
+
+export const JobsQuery = z.object({
+  status: z.enum(["collected", "skipped", "deferred", "failed"]).optional(),
+  connection: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(200),
+});
+
+export const UsageDto = z.object({
+  totals: z.object({
+    jobs: z.number(),
+    apiCalls: z.number(),
+    apiNotModified: z.number(),
+    gitRequests: z.number(),
+    bytesFetched: z.number(),
+    durationMs: z.number(),
+  }),
+  byDay: z.array(
+    z.object({
+      date: z.string(),
+      connection: z.string(),
+      jobs: z.number(),
+      collected: z.number(),
+      skipped: z.number(),
+      deferred: z.number(),
+      failed: z.number(),
+      apiCalls: z.number(),
+      gitRequests: z.number(),
+      bytesFetched: z.number(),
+    }),
+  ),
+});
+export type UsageDto = z.infer<typeof UsageDto>;
+
+export const MeDto = z.object({ userId: z.string(), upn: z.string(), displayName: z.string() }).passthrough();
+
+// ---- Teams, the signed-in person, pins ----
+
+export const TeamDto = z.object({
+  id: z.string(),
+  name: z.string(),
+  owners: z.array(z.string()),
+  repoPatterns: z.array(z.string()),
+  targetLevel: z.number().int(),
+  contacts: z.array(z.string()),
+  repos: z.number(),
+});
+export type TeamDto = z.infer<typeof TeamDto>;
+
+export const MeResponse = z.object({
+  userId: z.string(),
+  upn: z.string(),
+  displayName: z.string(),
+  roles: z.array(z.string()),
+  isAdmin: z.boolean(),
+  teams: z.array(TeamDto),
+  /** Repo ids the person pinned. */
+  pins: z.array(z.string()),
+  /** Local dev: the mock users the header can switch between; empty in a deployment. */
+  devUsers: z.array(
+    z.object({ userId: z.string(), displayName: z.string(), roles: z.array(z.string()), teams: z.array(z.string()) }),
+  ),
+});
+export type MeResponse = z.infer<typeof MeResponse>;
+
+// Suggestions (opportunities): GET /api/v1/repos/{id}/suggestions, GET /api/v1/suggestions,
+// POST /api/v1/suggestions/{id}:snooze · :wont-adopt · :reopen · :assign · :unassign.
+
+/** What a person may do to a suggestion in its state; the web app shows these buttons only. */
+export const SuggestionActionName = z.enum(["snooze", "wont-adopt", "reopen", "assign", "unassign"]);
+export type SuggestionActionName = z.infer<typeof SuggestionActionName>;
+
+export const SuggestionDto = z.object({
+  id: z.string(),
+  repoId: z.string(),
+  repoKey: z.string(),
+  repoName: z.string(),
+  topicId: z.string(),
+  checkIds: z.array(z.string()),
+  /** A snooze past its date reads `open`. */
+  state: SuggestionState,
+  stateReason: z.string().nullable(),
+  snoozedUntil: z.string().nullable(),
+  assigneeId: z.string().nullable(),
+  firstSeenAssessmentId: z.string(),
+  lastSeenAssessmentId: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  actions: z.array(SuggestionActionName),
+});
+export type SuggestionDto = z.infer<typeof SuggestionDto>;
+
+/**
+ * `state`: comma-separated states, or `all`. Default: everything but `done` and `resolved` (open, set aside, in
+ * flight). `topic` and `repo` narrow the list (the per-repo endpoint takes its repo from the path).
+ */
+export const SuggestionListQuery = z.object({
+  state: z
+    .string()
+    .optional()
+    .refine(
+      (v) => !v || v === "all" || v.split(",").every((s) => SuggestionState.safeParse(s).success),
+      "state is a comma-separated list of suggestion states, or all",
+    ),
+  topic: z.string().optional(),
+  repo: z.string().optional(),
+});
+export type SuggestionListQuery = z.infer<typeof SuggestionListQuery>;
+
+export const SuggestionListResponse = z.object({ items: z.array(SuggestionDto) });
+export type SuggestionListResponse = z.infer<typeof SuggestionListResponse>;
+
+const Reason = z.string().trim().max(REASON_MAX);
+
+/** `until`: a date (`2027-01-15`, start of that day UTC) or a date-time with offset; in the future. */
+export const SnoozeBody = z.object({
+  until: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
+  reason: Reason.optional(),
+});
+export const WontAdoptBody = z.object({ reason: Reason.min(1, "say why the team won't adopt it") });
+export const ReopenBody = z.object({ reason: Reason.optional() });
+/** `userId` defaults to the caller. */
+export const AssignBody = z.object({ userId: z.string().min(1).max(200).optional() });
+export type SnoozeBody = z.infer<typeof SnoozeBody>;
+export type WontAdoptBody = z.infer<typeof WontAdoptBody>;
+export type ReopenBody = z.infer<typeof ReopenBody>;
+export type AssignBody = z.infer<typeof AssignBody>;

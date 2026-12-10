@@ -1,0 +1,25 @@
+name: ci
+# Typecheck, lint and tests on every push and pull request, and a compile of infra/main.bicep. On a GitHub-hosted
+# runner (it has az): a pull request's code never runs on a self-hosted runner. No secrets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - name: Bicep compiles
+        run: |
+          az bicep install --only-show-errors
+          az bicep build --file infra/main.bicep --stdout > /dev/null

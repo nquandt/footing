@@ -1,0 +1,33 @@
+{
+  "name": "@footing/cli",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts",
+    "./judge": "./src/judge.ts"
+  },
+  "dependencies": {
+    "@footing/domain": "workspace:*",
+    "@footing/ports": "workspace:*",
+    "@footing/analyzers": "workspace:*",
+    "@footing/rules": "workspace:*",
+    "@footing/config": "workspace:*",
+    "@footing/connector-github": "workspace:*",
+    "@footing/connector-azure-devops": "workspace:*",
+    "@footing/connector-local": "workspace:*",
+    "@footing/store-sqlite": "workspace:*",
+    "@footing/queue-inprocess": "workspace:*",
+    "@footing/secrets-env": "workspace:*",
+    "@footing/http-fetch": "workspace:*",
+    "@footing/git-cli": "workspace:*",
+    "@footing/managed-identity": "workspace:*",
+    "@footing/agent-tasks": "workspace:*",
+    "@footing/agent-run-contract": "workspace:*",
+    "@footing/agent-run-http": "workspace:*",
+    "@footing/agent-run-fake": "workspace:*"
+  },
+  "bin": {
+    "footing": "./src/main.ts"
+  }
+}

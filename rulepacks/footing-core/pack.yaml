@@ -1,0 +1,22 @@
+# Draft footing-core pack for Phase 0.5 (docs/roadmap.md). Format: docs/specs/rule-packs.md.
+# Not published: the CLI loads it from this directory and registers its digest as the active version.
+apiVersion: footing.dev/v1
+kind: RulePack
+metadata:
+  id: footing-core
+  version: 0.3.0-draft.1
+  title: Footing core practices
+  owners: ["@rulepack-owners"]
+engine: ">=0.3.0 <0.4.0"
+levels:
+  - { id: 1, name: Foundations, summary: Agents have basic context }
+  - { id: 2, name: Tooling, summary: Style and standards are enforced when the code builds }
+  - { id: 3, name: Structure, summary: Architecture and patterns are written down in the repo }
+  - { id: 4, name: Process, summary: Environments are abstracted and automated checks replace manual gates }
+categories:
+  - { id: agent-readiness, levelled: true }
+  - { id: health, levelled: false }
+parameters:
+  activity.quietDays: { default: 365, byArchetype: { library: 730, iac: 540, docs: 730 } }
+calibration:
+  minAgreement: 0.85

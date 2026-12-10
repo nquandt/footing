@@ -1,0 +1,18 @@
+node_modules/
+.data/
+dist/
+*.db
+*.db-wal
+*.db-shm
+/footing.config.yaml
+.env
+.deploy-parameters-*.json
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+# Personal deploy profiles and parameter files
+deploy/*/profile.local.json
+deploy/*/*.local.*

@@ -1,0 +1,63 @@
+# Level 4: automated checks replace manual checkpoints. Every PR is validated by a pipeline, and the
+# pipeline doesn't stop for a person to click "approve". Approvals configured outside the repo (GitHub
+# environment reviewers, Azure DevOps approvals and branch policies) need platform facts (Phase 4).
+- id: gates.pr-validation
+  title: Pull requests are validated by a pipeline
+  action: Run build and tests on every pull request
+  category: agent-readiness
+  level: 4
+  required: true
+  topic: automated-gates
+  type: any
+  with:
+    checks:
+      - type: file-content
+        with:
+          paths: [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+          regex: '\bpull_request(_target)?\b'
+      - type: file-content
+        with:
+          paths:
+            [
+              "**/azure-pipelines*.yml",
+              "**/azure-pipelines*.yaml",
+              ".azuredevops/**/*.yml",
+              ".azuredevops/**/*.yaml",
+              ".pipelines/**/*.yml",
+            ]
+          regex: '^\s*(pr|trigger|stages|jobs|steps)\s*:'
+      - type: file-content
+        with:
+          paths: ["**/.gitlab-ci.yml"]
+          regex: "merge_request"
+  explain:
+    pass: "A pipeline runs on pull requests."
+    fail: "No pipeline runs on pull requests."
+
+- id: gates.no-manual-steps
+  title: The pipeline has no manual approval steps
+  action: Replace manual approval steps with automated checks
+  category: agent-readiness
+  level: 4
+  required: true
+  topic: automated-gates
+  dependsOn: [gates.pr-validation]
+  type: file-content
+  with:
+    paths:
+      [
+        ".github/workflows/*.yml",
+        ".github/workflows/*.yaml",
+        "**/azure-pipelines*.yml",
+        "**/azure-pipelines*.yaml",
+        ".azuredevops/**/*.yml",
+        ".azuredevops/**/*.yaml",
+        ".pipelines/**/*.yml",
+        "**/.gitlab-ci.yml",
+        "**/Jenkinsfile",
+      ]
+    regex: 'ManualValidation@|ManualIntervention@|when:\s*manual|\binput\s*\(|\binput\s+message'
+    expect: no-match
+  explain:
+    pass: "No manual approval steps in the pipeline files."
+    fail: "Manual step: {{match}}."

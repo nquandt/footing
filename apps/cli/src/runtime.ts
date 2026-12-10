@@ -1,0 +1,131 @@
+import { fileURLToPath } from "node:url";
+import type { AgentRunClient } from "@footing/agent-run-contract";
+import type { JudgeService } from "@footing/agent-tasks";
+import { type LoadedConfig, loadConfig, resolvePath } from "@footing/config";
+import type { Connection } from "@footing/domain";
+import { gitCliClient } from "@footing/git-cli";
+import { budgetHttpClient, etagHttpClient, fetchHttpClient } from "@footing/http-fetch";
+import type { Clock, Connector, GitClient, HttpClient, Logger, SecretStore, Store } from "@footing/ports";
+import { systemClock } from "@footing/ports";
+import { loadRulePackDir, type RulePack } from "@footing/rules";
+import { envSecretStore } from "@footing/secrets-env";
+import { openSqliteStore } from "@footing/store-sqlite";
+import { createAgentRunClient, createJudge } from "./judge.ts";
+import { connectorModules } from "./registry.ts";
+
+export const DEFAULT_PACK_DIR = fileURLToPath(new URL("../../../rulepacks/footing-core", import.meta.url));
+
+export interface Runtime {
+  loaded: LoadedConfig;
+  store: Store;
+  secrets: SecretStore;
+  /** Transport under every connection's budget (retries server errors; rate limits defer, not sleep). */
+  http: HttpClient;
+  git: GitClient;
+  clock: Clock;
+  log: Logger;
+  out: (line: string) => void;
+  /** ctx.http of one connection: ETags over the connection's budget over `http` (ADR-0019). */
+  connectionHttp(connectionId: string): HttpClient;
+  /** The judge of `agent` (one per process: its pool and run cap are shared by every repo assessed). */
+  judge(): Promise<JudgeService>;
+}
+
+export function consoleLogger(verbose: boolean): Logger {
+  const write = (level: string, msg: string, data?: Record<string, unknown>) =>
+    process.stderr.write(`${level} ${msg}${data ? ` ${JSON.stringify(data)}` : ""}\n`);
+  return {
+    debug: (m, d) => verbose && write("debug", m, d),
+    info: (m, d) => verbose && write("info", m, d),
+    warn: (m, d) => write("warn", m, d),
+    error: (m, d) => write("error", m, d),
+  };
+}
+
+export function createRuntime(opts: {
+  configPath?: string;
+  dbPath?: string;
+  verbose?: boolean;
+  /**
+   * `agentRunClient` replaces the client of `agent.client` (tests: the agent-run fake); `sleep` is the judge's wait
+   * between polls (tests: a manual clock's sleep).
+   */
+  overrides?: Partial<Omit<Runtime, "loaded" | "store" | "connectionHttp" | "judge">> & {
+    agentRunClient?: AgentRunClient | null;
+    sleep?: (ms: number) => Promise<void>;
+  };
+}): Runtime {
+  const loaded = loadConfig({ path: opts.configPath });
+  const dbPath = opts.dbPath ?? resolvePath(loaded, loaded.config.store.path);
+  const log = opts.overrides?.log ?? consoleLogger(Boolean(opts.verbose));
+  const store = openSqliteStore(dbPath);
+  const clock = opts.overrides?.clock ?? systemClock;
+  const http = opts.overrides?.http ?? fetchHttpClient({ log, retryRateLimited: false });
+  const perConnection = new Map<string, HttpClient>();
+  const { http: httpConfig, collect } = loaded.config;
+  const secrets = opts.overrides?.secrets ?? envSecretStore();
+  const agentRunClient = opts.overrides?.agentRunClient;
+  let judge: Promise<JudgeService> | null = null;
+  return {
+    loaded,
+    store,
+    secrets,
+    http,
+    git: opts.overrides?.git ?? gitCliClient({ timeoutMs: collect.gitTimeoutSeconds * 1000, log }),
+    clock,
+    log,
+    out: opts.overrides?.out ?? ((line) => process.stdout.write(`${line}\n`)),
+    judge() {
+      const sleep = opts.overrides?.sleep;
+      judge ??= (
+        agentRunClient !== undefined
+          ? Promise.resolve(agentRunClient)
+          : createAgentRunClient(loaded.config.agent.client, { secrets, clock, log })
+      ).then((client) => createJudge(loaded.config.agent, { client, store, clock, log, sleep }));
+      return judge;
+    },
+    connectionHttp(connectionId) {
+      let c = perConnection.get(connectionId);
+      if (!c) {
+        const budget = budgetHttpClient(http, {
+          headroom: httpConfig.headroom,
+          maxConcurrent: httpConfig.maxConcurrent,
+          maxPerMinute: httpConfig.maxPerMinute,
+          clock,
+          log,
+        });
+        c = httpConfig.etags ? etagHttpClient(budget, store.httpCache, { clock }) : budget;
+        perConnection.set(connectionId, c);
+      }
+      return c;
+    },
+  };
+}
+
+export async function loadPacks(rt: Runtime): Promise<RulePack[]> {
+  const paths =
+    rt.loaded.config.rulepacks.paths.length > 0
+      ? rt.loaded.config.rulepacks.paths.map((p) => resolvePath(rt.loaded, p))
+      : [DEFAULT_PACK_DIR];
+  return Promise.all(paths.map((p) => loadRulePackDir(p)));
+}
+
+/** `http` defaults to the connection's budgeted client; collect passes a per-job counting wrapper of it. */
+export function createConnector(rt: Runtime, connection: Connection, http?: HttpClient): Connector {
+  const module = connectorModules[connection.kind];
+  if (!module) throw new Error(`connection ${connection.id}: unknown connector kind "${connection.kind}"`);
+  const parsed = module.configSchema.safeParse(connection.config);
+  if (!parsed.success) {
+    throw new Error(
+      `connection ${connection.id}: invalid config: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+    );
+  }
+  return module.create(parsed.data, {
+    connectionId: connection.id,
+    credentialRef: connection.credentialRef,
+    secrets: rt.secrets,
+    http: http ?? rt.connectionHttp(connection.id),
+    clock: rt.clock,
+    log: rt.log,
+  });
+}

@@ -1,0 +1,26 @@
+# The rubric of agents-md.accurate (docs/specs/rule-packs.md#rubrics). A change to a criterion, weight or the scale
+# bumps `version`, which invalidates every cached judgment of it; calibration (F2.4) must pass before it is active.
+id: agents-md
+version: 1.0.0
+criteria:
+  - id: commands-accurate
+    weight: 0.35
+    question: Do the build, test and lint commands in the file match the repo's detected build tools and files?
+    guidance: >-
+      Compare against facts tech.build_tools, tech.package_managers and files.present. A command for a tool the repo
+      does not use is wrong. Missing commands score lower than a complete set, wrong ones lower still.
+  - id: stack-accurate
+    weight: 0.2
+    question: Does the file describe the actual languages, frameworks and layout?
+    guidance: Compare against tech.languages and tech.frameworks. Naming a stack the repo does not use scores 0 or 1.
+  - id: actionable
+    weight: 0.2
+    question: Would an agent know where to make a typical change and how to verify it?
+  - id: concise
+    weight: 0.1
+    question: Is it focused on repo-specific facts rather than generic advice?
+  - id: references-shared
+    weight: 0.15
+    question: Does it link to shared company guidance instead of copying it?
+    guidance: A file with no generic guidance to share scores 3. Pasted company-wide standards score lower.
+scale: { min: 0, max: 4 }

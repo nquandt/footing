@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+.data
+.git
+*.db
+*.db-wal
+*.db-shm
+footing.config.yaml
+.env
+.deploy-parameters-*.json
+docs
+deploy/poc

@@ -1,0 +1,14 @@
+{
+  "name": "@footing/agent-run-http",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@footing/agent-run-contract": "workspace:*",
+    "@footing/managed-identity": "workspace:*",
+    "@footing/ports": "workspace:*"
+  }
+}

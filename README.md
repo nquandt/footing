@@ -1,0 +1,99 @@
+# Footing
+
+A self-hosted **repo health platform** for an engineering organization: see every repo and who owns it,
+assess how healthy and agent-ready it is against a versioned rule set, and help teams improve, one reviewed
+pull request at a time.
+
+> Status: **early, proof of concept** (0.2). Discover and assess repos from GitHub, Azure DevOps or a local
+> checkout, on a laptop or deployed to Azure Container Apps; the judged checks run as Agent Plane runs. See the
+> results in a terminal table or the web app. Next steps are in the [roadmap](docs/roadmap.md).
+
+## Three jobs
+
+1. **See:** inventory of all repos across GitHub and Azure DevOps orgs, with owners, contacts, tech and
+   activity.
+2. **Assess:** score each repo against a maturity model (agent readiness levels + health signals), rolled
+   up to company and team views.
+3. **Improve:** suggested changes with explanations and risk, drafted by an agent from a shared skill,
+   reviewed and edited by the engineer, applied as a PR.
+
+## Shape
+
+- Bun + TypeScript monorepo: server (Hono), stateless runner, React web SPA, CLI.
+- SQLite as the store (single writer, Litestream to Azure Blob).
+- Connectors behind an SPI: GitHub and Azure DevOps first, any number of orgs; deploy systems via one
+  standard event.
+- Rules, levels, thresholds and teaching content are **data** in versioned rule packs.
+- Agent work (the judge and drafts) as runs on Agent Plane through an async Agent Run API, on Sand and GitHub
+  Copilot inference. Footing makes no direct model call.
+- Azure Container Apps in an existing subscription and resource group, deployed with Bicep.
+
+## Run it locally
+
+Needs [Bun](https://bun.sh) 1.3+ and `git` 2.30+ on `PATH`: `assess` collects GitHub and Azure DevOps repos
+from a shallow clone ([ADR-0019](docs/adr/0019-collect-content-from-a-clone.md)).
+
+```sh
+bun install
+bun run check                                   # typecheck, lint, tests
+
+# No tokens needed: assess a checkout on disk
+bun run footing assess ../some-repo
+```
+
+To point it at GitHub and Azure DevOps, copy `footing.config.example.yaml` to `footing.config.yaml`
+and keep the connections you need, e.g.:
+
+```yaml
+connections:
+  - id: gh-me
+    kind: github
+    config: { user: your-github-login }          # or { org: contoso }; host/apiUrl for GHES
+    credentialRef: env:GITHUB_TOKEN
+  - id: ado-contoso
+    kind: azure-devops
+    config: { organization: contoso, projects: [Payments], auth: { type: bearer } }   # or { type: pat }
+    credentialRef: env:AZURE_DEVOPS_TOKEN                                             # or env:AZURE_DEVOPS_PAT
+```
+
+```sh
+export GITHUB_TOKEN=...          # fine-grained PAT: Metadata + Contents read on the repos
+export AZURE_DEVOPS_TOKEN=$(az account get-access-token \
+  --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv)   # Entra token (~1 h)
+# or: export AZURE_DEVOPS_PAT=...   (Code: Read, Project and Team: Read) with auth: { type: pat }
+
+bun run footing discover         # list repos from the connections into .data/footing.db
+bun run footing assess           # collect facts and run the footing-core checks
+                                 #   --force: collect again; --rejudge: judge again, not from the cache
+bun run footing report           # print the table (--json for JSON)
+
+bun run server                   # http://127.0.0.1:8080: the web app, /healthz, /api/v1/*
+```
+
+The web app has five lenses: **Health** (levels, trend, checks, namespaces), **Inventory** (every repo,
+facets, CSV), **Improve** (opportunities by practice, with the topic text), **Migration** (Azure DevOps repos)
+and **Admin** (connections, collect jobs, API and git usage, rule packs). Each repo has a page with its
+checks, evidence, facts, level history and collect jobs. Run `assess` again after changes to build history.
+
+To look around without your own data, build a demo database (fictional repos, six weekly runs) and serve it:
+
+```bash
+bun run demo                     # = bun scripts/demo-data.ts, then the server on .data/demo.db
+```
+
+The demo has five teams and mock users. Use "view as" in the header to switch between an admin (all teams),
+a Payments engineer, a Web lead and a new engineer with no team.
+
+Options: `--config <file>`, `--db <file>`, `--connection <id>`, `--repo <key>`, `-v`. Settings can also
+come from env vars, e.g. `FOOTING_SERVER__PORT=9090`.
+
+## Docs
+
+| | |
+| --- | --- |
+| [Architecture overview](docs/architecture/overview.md) | Containers, layers, data flow, extension points |
+| [ADRs](docs/adr/README.md) | Decisions and why |
+| [Specs](docs/README.md#specs) | Contracts: domain, connectors, facts, rule packs, agent runtime, API, UI, storage, security, infra |
+| [Roadmap](docs/roadmap.md) | Phases and exit criteria |
+| [Open questions](docs/open-questions.md) | What we still need to decide, with proposed answers |
+| [Glossary](docs/glossary.md) | Terms |

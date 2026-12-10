@@ -1,0 +1,68 @@
+# Level 4: external dependencies (databases, queues, other services) are abstracted so the app can run
+# and be tested without a shared environment, and integration tests use that.
+- id: environment.local-dependencies
+  title: Environment dependencies run locally or in tests
+  action: Add containers or test doubles for external dependencies
+  category: agent-readiness
+  level: 4
+  required: true
+  topic: environment-abstraction
+  type: any
+  with:
+    checks:
+      - type: file-exists
+        with:
+          paths:
+            - "**/docker-compose*.yml"
+            - "**/docker-compose*.yaml"
+            - "**/compose.yml"
+            - "**/compose.yaml"
+            - ".devcontainer/**"
+            - "**/*.AppHost.csproj"
+            - "**/Tiltfile"
+            - "**/skaffold.yaml"
+      - type: file-content
+        with:
+          paths:
+            [
+              "**/package.json",
+              "**/*.csproj",
+              "**/Directory.Packages.props",
+              "**/pom.xml",
+              "**/build.gradle*",
+              "**/go.mod",
+              "**/pyproject.toml",
+              "**/requirements*.txt",
+            ]
+          regex: 'testcontainers|wiremock|localstack|mockserver|"msw"|"nock"|\bmoto\b|respx|Aspire\.Hosting'
+          ignoreCase: true
+  explain:
+    pass: "Dependencies can be started locally (containers, an app host or test doubles)."
+    fail: "No compose file, dev container, app host or test containers found."
+
+- id: tests.integration
+  title: Integration tests exist
+  action: Add integration tests that run against local dependencies
+  category: agent-readiness
+  level: 4
+  required: true
+  topic: environment-abstraction
+  type: file-exists
+  with:
+    paths:
+      - "**/*.IntegrationTests/**"
+      - "**/IntegrationTests/**"
+      - "**/integration-tests/**"
+      - "**/tests/integration/**"
+      - "**/test/integration/**"
+      - "**/src/test/integration/**"
+      - "**/*.integration.test.*"
+      - "**/*.int.test.*"
+      - "**/*_integration_test.go"
+      - "**/*IT.java"
+      - "**/e2e/**"
+      - "**/playwright.config.*"
+      - "**/cypress.config.*"
+  explain:
+    pass: "Integration tests: {{matches[0]}}."
+    fail: "No integration or end-to-end tests found."

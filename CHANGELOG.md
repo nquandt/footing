@@ -1,0 +1,122 @@
+# Changelog
+
+Footing's releases. A release is a tag `v<version>` (the version in `package.json`); the POC deploys it
+([deploy](docs/deploy.md#the-poc)). Rule packs have their own tags, `rulepacks/<id>/v<version>`.
+
+## Unreleased
+
+### Security
+
+Fixes from a security review before the repository goes public.
+
+- **Signing in no longer gives a role.** Easy Auth lets in anyone of the tenant with a token for the sign-in app.
+  Before, every principal with an `oid` was viewer and contributor, app-only tokens included. Now a person's roles
+  come from the sign-in app's app roles (`Footing.Viewer`, `Footing.Contributor`, `Footing.Admin`) or from new
+  config allow lists: `identity.allowedPrincipals` (Entra object ids) and `identity.allowedGroups` (Entra group ids)
+  give viewer and contributor. `identity.allowAnyTenantUser` (default `false`) brings back the old rule for people.
+  `/api/*` answers `403` to a principal with no role.
+- **App-only tokens are refused on `/api/*`.** A token with `idtyp: app`, or with a client claim (`azp`/`appid`)
+  and no delegated `scp`, gets no role on the person API, whatever app roles it holds. Services call only
+  `/hooks/*`, which keeps its own check (`allowedCallers`, `Footing.Webhook`).
+- **The admin endpoints need the admin role.** `/api/v1/admin/connections`, `/api/v1/admin/jobs` and
+  `/api/v1/admin/usage` answered every signed-in person; now `403` without admin.
+- **Admin by object id.** `identity.admins` (`FOOTING_ADMINS`) takes Entra object ids. A UPN still works in this
+  release, matched to `preferred_username` or `upn` only (no longer `email` or the principal name header), and the
+  server warns at startup; the next release drops it. `scripts/deploy.ts` accepts object ids and UPNs.
+- **Errors don't reach clients.** A `500` answers `Internal error` with a request id (`requestId`, header
+  `x-request-id`); the message and stack go to the log under that id.
+- **The webhook body limit holds while reading.** `/hooks/agent-runs` refuses a `Content-Length` over 64 KiB before
+  reading and stops reading once the body passes 64 KiB (`413`), instead of reading the whole body first.
+
+Upgrade (operator steps; [deploy](docs/deploy.md#who-can-use-footing)):
+
+1. Decide who may use Footing before you deploy this release: without an app role or an allow list, a person gets
+   `403`. The POC's config sets `allowAnyTenantUser: true`, so its users keep access.
+2. Entra (an owner of the sign-in app): add the app roles `Footing.Viewer`, `Footing.Contributor` and `Footing.Admin`
+   (allowed member types: users/groups) and assign people or groups. Or list them in `identity.allowedPrincipals` /
+   `identity.allowedGroups` (groups need the `groups` claim). Then remove `allowAnyTenantUser`.
+3. Optional (Entra): turn on "Assignment required" (`appRoleAssignmentRequired`) on the sign-in app's enterprise app,
+   so people without an assignment can't sign in at all.
+4. Admins: set `FOOTING_ADMINS` (the deploy profile's `admins`) to Entra object ids (`az ad user show --id <upn>
+   --query id -o tsv`), or assign `Footing.Admin`. UPNs work in this release with a startup warning.
+5. After the deploy, check the log for `warning: identity` lines and that `/api/v1/admin/*` is `403` for a non-admin.
+
+## 0.2.0 (2026-12-09)
+
+Another organization can deploy Footing without a fork ([deploy](docs/deploy.md)).
+
+- **The config is no longer in the image.** The deploy reads the Footing config file the profile names
+  (`footingConfig`), checks it with Footing's loader, and gives it to the container app as the secret
+  `footing-config`, mounted at `/etc/footing/footing.config.yaml` (`FOOTING_CONFIG`). The image has no
+  `FOOTING_CONFIG` and no `deploy/poc/` (`.dockerignore`). `FOOTING_CONFIG_SHA256` makes a changed config a new
+  revision.
+- **`scripts/deploy.ts` has no POC defaults.** Every deployment-specific value comes from a profile (`--profile
+  <file>`; `--config` still works), a flag or an environment variable: resource group, region, tenant, sign-in app,
+  config file, admins, GitHub App ids, Azure DevOps identity, webhook callers. A missing required value stops the
+  deploy with a list of what is missing and where to set it. The POC's profile is `deploy/poc/profile.json`; the
+  deploy workflow passes it. `--build local` (docker buildx, push to the deployment's registry) is the documented
+  path for deployments without CI.
+- **`webhookCallerClientIds`** (profile, or `FOOTING_WEBHOOK_CALLER_CLIENT_IDS`) now reaches the Bicep parameter of
+  that name (Easy Auth's `allowedApplications`).
+- **Rule packs from config.** `agent.judge.rulePacks.repo` (required with `agent.client`) and `.tag` (default
+  `rulepacks/{id}/v{version}`) name where the judge reads a pack. Footing sends them in each run's typed input as
+  `rulePackRepo` and `rulePackRef`, two new optional fields of the `reader` input schema; the preamble reads the pack
+  from them (the agents repository has the same files). The Agent Run contract is unchanged (`input` is the
+  persona's), and the conformance suite passes.
+- Docs: generic deploy, GitHub App and Easy Auth steps with placeholders and a table of where each value comes from;
+  the judge's shared identity with Sand's token audience deny list; one Basic Azure DevOps managed identity shared by
+  Sand's Git proxy and Footing's inventory, which may live in another resource group (what Sand supports).
+- This changelog.
+- **`footing assess --rejudge`** skips the judgment cache lookup for that assessment: each `agent-judgment` check
+  that applies goes to a new Agent Plane run, and the new judgments replace the cached ones. The pool and the daily run
+  cap apply. It does not collect again (`--force` does; the two combine). In the CLI help, the
+  [agent tasks spec](docs/specs/agent-tasks.md#judge-footing-judge), the assessment spec and the README.
+- **Git does no background maintenance in a clone:** every git command runs with `maintenance.auto=false` and
+  `gc.auto=0`, so a fetch no longer starts `git maintenance run --auto --detach` (on Linux it outlived the command in
+  the clone collect deletes next; on Windows it was one more process per fetch).
+- Tests: two flaky tests on Windows fixed. The git-cli adapter test and the clone-collect CLI test ran real git over
+  the local transport (several processes per command: seconds on Windows, more on a busy machine) inside Bun's
+  5-second test limit; the test timed out and Bun stopped its git. Their git work now runs once in an untimed setup
+  and the tests check the results. The `@footing/git-cli/testing` fixtures write commits with one `git fast-import`
+  into the bare repo (no work tree, no fetch, no push).
+
+**The next POC deploy needs:** the deploy workflow as changed here (it passes `--profile deploy/poc/profile.json` and
+runs `bun install`); `deploy/poc/footing.config.yaml` with `agent.judge.rulePacks.repo:
+https://github.com/nquandt/footing` (in this change); the agents registry with the new `reader` input schema published
+before Footing sends the new fields (an older schema refuses them: `additionalProperties: false`).
+
+## 0.1.3 (2026-12-09)
+
+The judge as an Agent Plane run in the POC (#20).
+
+- The judge is a run of the agent `footing`, persona `reader`, on Agent Plane: Footing sends only the typed input
+  `{ rulePackId, repoUrl, branch, ref }` and checks the outputs again; no direct model call (#16, #17).
+- The Agent Run contract matches Agent Plane's typed runs; optional run webhooks with an app-only Entra token through
+  Easy Auth, signature optional (#17, #18). Registry persona paths are relative to the agent's folder (#19).
+- Suggestions in the server (state machine, derived by assess, endpoints, audit events) and the Improve lens (F3.2,
+  #15). Engine 0.3 `agent-judgment`, the agents-md rubric and grader skill (#14); judgment cache, usage records, run
+  pool, daily run cap (#12); the `agent-run-contract` package and its conformance suite (#13).
+- POC: `agent.client` calls Agent Plane as `footing-id` (`FOOTING_ID_CLIENT_ID`); the rule pack tag
+  `rulepacks/footing-core/v0.3.0-draft.1`.
+
+## 0.1.2 (2026-12-09)
+
+Azure DevOps read as a managed identity (#11).
+
+- The Azure DevOps connector reads as a managed identity, no PAT (#8); the POC connection `ado-nquandt` reads the
+  project `footing-test` as `footing-id` (#9).
+- A model-call client with shared managed-identity tokens (#10; later replaced by the agent run).
+
+## 0.1.1 (2026-12-08)
+
+The GitHub App (#6).
+
+- The GitHub connector reads as the GitHub App "Footing Reader", its key a non-exportable key in Key Vault (#4).
+- The web app: one centred 1440 px container, larger text, Guide cards in two columns (#5).
+- deploy.md: the federated credential subject with ids; replacing an image under a tag (#3).
+
+## 0.1.0 (2026-12-08)
+
+The first POC deploy: Footing in Azure Container Apps in its own resource group (ADR-0021), SQLite with Litestream,
+Easy Auth sign-in, the scheduled discover and assess, the POC config, and the local-first inventory and assessment
+slice (#1, #2).

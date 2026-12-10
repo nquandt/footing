@@ -1,0 +1,13 @@
+{
+  "name": "@footing/store-sqlite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@footing/domain": "workspace:*",
+    "@footing/ports": "workspace:*"
+  }
+}

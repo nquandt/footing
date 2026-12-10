@@ -1,0 +1,129 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "commit",
+    "rulePack",
+    "results"
+  ],
+  "properties": {
+    "commit": {
+      "type": "string",
+      "minLength": 7,
+      "maxLength": 64,
+      "description": "The full commit SHA that was graded."
+    },
+    "rulePack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "description": "The rule pack that was read: pack.yaml's metadata.id and metadata.version.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "commit": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The commit of the pack's tag."
+        }
+      }
+    },
+    "results": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "One entry per agent-judgment check of the pack graded so far. Set it again after each check.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checkId",
+          "rubric",
+          "criteria",
+          "summary",
+          "suggestions"
+        ],
+        "properties": {
+          "checkId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The check's id in the pack."
+          },
+          "rubric": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128,
+            "description": "<rubric id>@<rubric version>."
+          },
+          "criteria": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "One entry per criterion of the rubric, each exactly once.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "score",
+                "rationale",
+                "quotes"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "score": {
+                  "type": "integer",
+                  "description": "On the rubric's scale."
+                },
+                "rationale": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "quotes": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "description": "Lines of the graded files the score rests on.",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "suggestions": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Optional: one paragraph over every check."
+    }
+  }
+}

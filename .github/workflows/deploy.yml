@@ -1,0 +1,168 @@
+name: deploy
+# A tag v<version> checks, builds and deploys Footing to the POC (ADR-0021), as the platform's products do. The POC is
+# the profile deploy/poc/profile.json (its config: deploy/poc/footing.config.yaml); another deployment does not run
+# this workflow: it deploys by hand with `bun scripts/deploy.ts --profile <its profile> --build local` (docs/deploy.md). The job
+# "image" builds the image with GitHub Actions and pushes it to the registry; the deploy only checks that it is there. The tag
+# must be the version in package.json. A manual run redeploys a tag that exists. The one-time setup (resource
+# group, deploy app, sign-in app, the "poc" environment) is in docs/deploy.md. Every job runs on a GitHub-hosted runner.
+# The environment's values are read as secrets first (masked in the logs), else as variables of the same name.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to deploy, for example v0.1.0
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+
+  # The image footing:<tag>. GitHub Actions builds it and pushes it to Footing's registry; the registry only stores it
+  # (no ACR Task: its build time is billed). The layers are cached in the GitHub Actions cache. A tag that is in the registry is not built again.
+  image:
+    needs: [check]
+    if: >-
+      always() && (needs.check.result == 'success' || needs.check.result == 'skipped') &&
+      (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    environment: poc
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: The tag is the version in package.json; the registry
+        id: plan
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SUBSCRIPTION: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          version=$(bun -e 'console.log((await Bun.file("package.json").json()).version)')
+          if [ "$TAG" != "v$version" ]; then echo "the tag $TAG is not v$version" >&2; exit 1; fi
+          registry=$(bun -e 'const { resourceNames } = await import("./scripts/deploy.ts"); const p = await Bun.file("deploy/poc/profile.json").json(); console.log(resourceNames(process.env.SUBSCRIPTION, p.resourceGroup).registry)')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "registry=$registry" >> "$GITHUB_OUTPUT"
+          echo "footing:$TAG in $registry"
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Registry login; is the image there
+        id: registry
+        env:
+          REGISTRY: ${{ steps.plan.outputs.registry }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          az acr login --name "$REGISTRY"
+          if az acr repository show-tags --name "$REGISTRY" --repository footing -o tsv 2>/dev/null | awk -v tag="$TAG" '$0 == tag { found = 1 } END { exit !found }'; then
+            echo "footing:$TAG is in the registry: not built again"; echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "footing:$TAG: build"; echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.registry.outputs.build == 'true'
+      # One image manifest for linux/amd64: no provenance or SBOM attestation, thus no image index
+      # (scripts/registry-cleanup.ts deletes untagged manifests).
+      - name: Build and push
+        if: steps.registry.outputs.build == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.plan.outputs.registry }}.azurecr.io/footing:${{ steps.plan.outputs.tag }}
+          cache-from: type=gha,scope=footing
+          cache-to: type=gha,mode=max,scope=footing
+
+  deploy:
+    # A tag deploys after the checks pass and the image is in the registry. A manual run (a redeploy) has no check
+    # job, so "skipped" is fine too.
+    needs: [check, image]
+    if: >-
+      always() && (needs.check.result == 'success' || needs.check.result == 'skipped') &&
+      needs.image.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    environment: poc
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: deploy-footing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+      # The deploy checks the config with Footing's own loader (packages/config).
+      - run: bun install --frozen-lockfile
+      - name: The tag is the version in package.json
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version=$(bun -e 'console.log((await Bun.file("package.json").json()).version)')
+          if [ "$TAG" != "v$version" ]; then echo "the tag $TAG is not v$version" >&2; exit 1; fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Bicep
+        run: az bicep install --only-show-errors
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+      # Keep the registry in the storage of its SKU (Basic: 10 GB). The newest 10 version tags, the tag being deployed and
+      # the image of the live app stay; older tags, other tags and untagged manifests are deleted
+      # (scripts/registry-cleanup.ts). After the push of the job "image", before the deploy and in its concurrency
+      # group: the live image is the one that runs now. It never fails the deploy.
+      - name: Registry cleanup
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          SUBSCRIPTION: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          registry=$(bun -e 'const { resourceNames } = await import("./scripts/deploy.ts"); const p = await Bun.file("deploy/poc/profile.json").json(); console.log(resourceNames(process.env.SUBSCRIPTION, p.resourceGroup).registry)')
+          group=$(bun -e 'console.log((await Bun.file("deploy/poc/profile.json").json()).resourceGroup)')
+          bun scripts/registry-cleanup.ts --registry "$registry" --repository footing --tag "$TAG" --resource-group "$group" --app footing
+      # infra/main.bicep, driven by scripts/deploy.ts with the POC's profile. Only the app: the deploy app is Contributor
+      # of rg-footing. The image is in the registry (job "image"): the deploy builds nothing.
+      - run: bun scripts/deploy.ts --profile deploy/poc/profile.json --tag "$TAG"
+        env:
+          FOOTING_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          FOOTING_CLIENT_ID: ${{ secrets.FOOTING_CLIENT_ID || vars.FOOTING_CLIENT_ID }}
+          FOOTING_ADMINS: ${{ secrets.FOOTING_ADMINS || vars.FOOTING_ADMINS }}
+          # Agent Plane's URL: deploy/poc/footing.config.yaml holds a placeholder.
+          FOOTING_AGENT_PLANE_URL: ${{ secrets.FOOTING_AGENT_PLANE_URL || vars.FOOTING_AGENT_PLANE_URL }}
+          # The GitHub App "Footing Reader" (docs/deploy.md).
+          FOOTING_GITHUB_APP_ID: ${{ secrets.FOOTING_GITHUB_APP_ID || vars.FOOTING_GITHUB_APP_ID }}
+          FOOTING_GITHUB_APP_KEY_ID: ${{ secrets.FOOTING_GITHUB_APP_KEY_ID || vars.FOOTING_GITHUB_APP_KEY_ID }}
+          FOOTING_GITHUB_APP_INSTALLATION_ID: ${{ secrets.FOOTING_GITHUB_APP_INSTALLATION_ID || vars.FOOTING_GITHUB_APP_INSTALLATION_ID }}
+          # Optional: a user-assigned identity that reads Azure DevOps (resource ID). Unset: footing-id.
+          FOOTING_AZURE_DEVOPS_IDENTITY_ID: ${{ secrets.FOOTING_AZURE_DEVOPS_IDENTITY_ID || vars.FOOTING_AZURE_DEVOPS_IDENTITY_ID }}
