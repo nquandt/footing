@@ -1,0 +1,29 @@
+name: ci
+# Typecheck, lint and tests on every push and pull request, and a compile of infra/main.bicep. On the self-hosted
+# runner (label drover), as the other products: keep the repository private (a self-hosted runner on a public
+# repository runs the code of each pull request).
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: [self-hosted, drover]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - name: Bicep compiles
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          if ! command -v az >/dev/null; then
+            command -v uv >/dev/null || curl -fsSL https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+            uv tool install --python 3.12 azure-cli
+          fi
+          az bicep install --only-show-errors
+          az bicep build --file infra/main.bicep --stdout > /dev/null

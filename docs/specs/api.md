@@ -1,0 +1,90 @@
+# Spec: HTTP API
+
+Status: **Draft** · Server: `apps/server` · Contract: `packages/api-contract`
+
+REST + JSON, OpenAPI 3.1 generated from zod schemas (`@hono/zod-openapi`). The web SPA and the CLI use
+the generated typed client. Version prefix `/api/v1`; breaking changes get `/api/v2` alongside.
+
+## Conventions
+
+- Auth: Entra via Container Apps auth for `/api/*` ([ADR-0010](../adr/0010-entra-id-identity-port.md));
+  bearer tokens for `/api/events/*`; job tokens for `/internal/*`; platform signatures for `/api/webhooks/*`.
+- Pagination: cursor (`?cursor=&limit=`, max 200), `{ items, nextCursor }`.
+- Filtering: explicit query params, no generic query language.
+- Errors: RFC 9457 problem+json.
+- Every mutating endpoint writes an `AuditEvent`.
+
+## Public endpoints (v1, by phase)
+
+| Method & path | Purpose | Role | Phase |
+| --- | --- | --- | --- |
+| `GET /api/v1/me` | identity, roles, teams, linked platform authorizations | viewer | 1 |
+| `GET /api/v1/me/connections/github:authorize` · `GET …/github/callback` · `DELETE …/github` | link / unlink the engineer's GitHub authorization for the contributor app (user mode) | contributor | 3 |
+| `POST /api/v1/me/model-login` `{ provider: "github-copilot" }` | start linking the engineer's GitHub Copilot login for on-behalf-of Propose (device code); proxied to the agent host's `POST /v1/logins`. Returns `{ loginId, userCode, verificationUri, expiresAt }` | contributor | 3 |
+| `GET /api/v1/me/model-login` | `{ provider, status: none \| pending \| linked, linkedAt? }` | contributor | 3 |
+| `DELETE /api/v1/me/model-login` | unlink the engineer's Copilot login on the agent host | contributor | 3 |
+| `GET /api/v1/repos` | inventory; filters: `connection`, `namespace`, `team`, `owner_confidence`, `archetype`, `tech`, `archived`, `level`, `q` | viewer | 1 |
+| `GET /api/v1/repos/{id}` | repo detail: facts summary, ownership claims, latest assessment | viewer | 1 |
+| `GET /api/v1/repos/{id}/assessments` | history | viewer | 2 |
+| `GET /api/v1/teams` / `{id}` | teams, owned repos, contacts | viewer | 1 |
+| `GET /api/v1/rollups/company` | level distribution, health signals, trend | viewer | 2 |
+| `GET /api/v1/rollups/teams/{id}` | team rollup | viewer | 2 |
+| `GET /api/v1/rulepacks` / `{id}/{version}` | packs, checks, topics | viewer | 2 |
+| `GET /api/v1/topics/{id}` | topic content (Learn step) | viewer | 3 |
+| `GET /api/v1/repos/{id}/suggestions` | opportunities | viewer | 3 |
+| `GET /api/v1/suggestions?state=&topic=&repo=` | opportunities across repos (the Improve lens) | viewer | 3 |
+| `POST /api/v1/suggestions/{id}:snooze` · `:wont-adopt` · `:reopen` · `:assign` · `:unassign` | suggestion state; assignee = the person owning the improvement | contributor | 3 |
+| `POST /api/v1/repos/{id}/proposals` | start a proposal | contributor | 3 |
+| `GET /api/v1/proposals/{id}` (+ `/events` SSE) | status, patch, explanation | contributor | 3 |
+| `PUT /api/v1/proposals/{id}/files/{path}` · `DELETE …` | edit / reject file | contributor | 3 |
+| `GET /api/v1/proposals/{id}/apply-options` | which modes are possible (user / service) and why not | contributor | 3 |
+| `POST /api/v1/proposals/{id}:apply` | open PR (`mode: user` default; `service` only if team policy allows) | contributor | 3 |
+| `GET /api/v1/proposals/{id}/patch` | download patch | contributor | 3 |
+| `GET /api/v1/migration` | ADO → GitHub status rollup and list | viewer | 4 |
+| `PUT /api/v1/repos/{id}/migration` | manual status / link | admin | 4 |
+| `GET/PUT /api/v1/policies/{scope}` | org / team / repo policy | admin / team contributor for own team | 3 |
+| `GET/POST/PATCH /api/v1/admin/connections` | connections | admin | 1 |
+| `POST /api/v1/admin/connections/{id}:discover` | trigger discovery | admin | 1 |
+| `GET /api/v1/admin/jobs` | job status | admin | 1 |
+| `POST /api/v1/admin/rulepacks` · `:activate` | publish / activate | rule-author | 2 |
+| `GET /api/v1/admin/usage` | agent runs and their usage (tokens and cost when a run reports them), including Judge runs | admin | 2 |
+| `GET /api/v1/admin/agent-runs` | Propose runs: status, owner (`identity`), definition, external run id, duration, usage | admin | 3 |
+| `POST /api/events/deployments` | deploy events | source token | 4 |
+| `POST /api/webhooks/github/{connectionId}` | GitHub App webhooks | signature | 1 |
+| `POST /api/webhooks/azure-devops/{connectionId}` | ADO service hooks | shared secret | 1 |
+
+Implemented so far (2026-12-08): `/api/v1/me` (person, roles, teams, pins, dev users),
+`PUT|DELETE /api/v1/me/pins/{repoId}` (204; 404 for an unknown repo), `/api/v1/teams`, `/api/v1/repos` (each with
+its `teams`), `/api/v1/repos/{id}` (with checks,
+evidence, facts, level history and collect jobs), `/api/v1/rollups/company?connection=&namespace=&team=` (also the
+namespace and team rollups; includes each team's goal and repos at it), `/api/v1/rulepacks`, `/api/v1/topics/{id}`, `/api/v1/migration`, `/api/v1/admin/connections`,
+`/api/v1/admin/jobs?status=&connection=`, `/api/v1/admin/usage` (collect jobs' API calls, git requests, bytes).
+
+Suggestions (2026-12-09, build plan F3.2): `GET /api/v1/repos/{id}/suggestions` and `GET /api/v1/suggestions`
+return `{ items: SuggestionDto[] }`; `state` is a comma-separated list or `all` (default: all but `done` and
+`resolved`); a snooze past its date reads `open`. Each item carries `actions`, the moves its state allows. The
+`POST` methods take JSON: `:snooze` `{ until: "2027-01-15" | date-time, reason? }` (in the future), `:wont-adopt`
+`{ reason }` (required, at most 500 characters), `:reopen` `{ reason? }`, `:assign` `{ userId? }` (default the
+caller), `:unassign` (no body). They answer 200 with the suggestion, 400 for a bad body, 403 without the
+contributor role, 404 for an unknown suggestion or method, 409 for a move its state does not allow. Each writes an
+`AuditEvent` (`suggestion.<method>`, the actor, from and to states, the body).
+Shapes are the zod schemas in `packages/api-contract`. No roles are checked yet; local dev switches between mock users with the `footing_dev_user` cookie.
+
+## Internal (runner) endpoints
+
+Excluded from Container Apps auth (`excludedPaths`) and authenticated by the server with a per-job token
+(HMAC, 1 h TTL, bound to `jobId` + `attempt`). Runners call the server over the environment's internal
+FQDN.
+
+| Method & path | Purpose |
+| --- | --- |
+| `POST /internal/jobs/{id}:claim` | claim; returns payload + scoped credentials |
+| `POST /internal/jobs/{id}:heartbeat` | extend lease |
+| `POST /internal/jobs/{id}/snapshot` | upload facts (collect) |
+| `POST /internal/jobs/{id}/assessment` | deterministic check results + judgment cache misses (assess) |
+| `POST /internal/jobs/{id}:complete` · `:fail` | terminal state |
+| `PUT /internal/blobs/{sha256}` | content-addressed blob upload |
+
+Agent work is not on this API. The server is a *client* of the [Agent Run API](agent-run-api.md) for
+Judge and Propose
+([ADR-0018](../adr/0018-run-definition-and-owner-judge-direct-call.md)).

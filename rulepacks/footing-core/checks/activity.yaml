@@ -1,0 +1,16 @@
+# Roadmap Phase 0.5 calls this check `activity.recent`; its id in the rule-pack spec is
+# `activity.recent-change`. The fact comes from the connector: GitHub uses the repo's pushedAt from
+# repos.list (heuristic: a push to any branch), ADO the default branch's head commit, local the
+# checkout's last commit. history.read (Phase 1) makes it exact everywhere.
+- id: activity.recent-change
+  title: Changed within the quiet period
+  action: Archive it, or confirm it is still in use
+  category: health
+  topic: archive-or-confirm
+  appliesTo: { fact: repo.archived, op: equals, value: false }
+  type: fact-age
+  with: { fact: git.default_branch.last_commit_at, maxAgeDays: "{{param activity.quietDays}}" }
+  severity: info
+  explain:
+    pass: "Last change {{ageDays}} days ago."
+    fail: "No change for {{ageDays}} days (quiet period {{maxAgeDays}} days)."

@@ -1,0 +1,86 @@
+# Level 2: style and standards are enforced when the code builds, so an agent (or a person) finds out in
+# seconds, not in review. Config alone isn't enough: something must fail the build or the PR check.
+- id: style.configured
+  title: Style and analysis rules are configured
+  action: Add linter and formatter configuration
+  category: agent-readiness
+  level: 2
+  required: true
+  topic: compile-time-enforcement
+  type: any
+  with:
+    checks:
+      - type: file-exists
+        with:
+          paths:
+            - ".editorconfig"
+            - "**/.eslintrc*"
+            - "**/eslint.config.*"
+            - "**/biome.json"
+            - "**/biome.jsonc"
+            - "**/.prettierrc*"
+            - "**/prettier.config.*"
+            - "**/ruff.toml"
+            - "**/.ruff.toml"
+            - "**/.flake8"
+            - "**/.pylintrc"
+            - "**/.golangci.yml"
+            - "**/.golangci.yaml"
+            - "**/stylecop.json"
+            - "**/*.ruleset"
+            - "**/.globalconfig"
+            - "**/checkstyle*.xml"
+            - "**/.rubocop.yml"
+            - "**/rustfmt.toml"
+            - "**/clippy.toml"
+            - "**/.clang-format"
+            - "**/.clang-tidy"
+            - "**/.swiftlint.yml"
+            - "**/.tflint.hcl"
+      - type: file-content
+        with:
+          paths: ["**/pyproject.toml", "**/setup.cfg"]
+          regex: '^\[(tool\.)?(ruff|black|pylint|flake8|isort|mypy)'
+  explain:
+    pass: "Linter or formatter configuration found."
+    fail: "No linter, formatter or analyzer configuration found."
+
+- id: style.enforced
+  title: Style and standards checks fail the build
+  action: Make lint and analyzers fail the build or the PR check
+  category: agent-readiness
+  level: 2
+  required: true
+  topic: compile-time-enforcement
+  dependsOn: [style.configured]
+  type: any
+  with:
+    checks:
+      - type: file-content
+        with:
+          paths: ["**/Directory.Build.props", "**/*.csproj", "**/*.vbproj"]
+          regex: '<(TreatWarningsAsErrors|EnforceCodeStyleInBuild|CodeAnalysisTreatWarningsAsErrors|MSBuildTreatWarningsAsErrors)>\s*true'
+          ignoreCase: true
+      - type: file-content
+        with:
+          paths:
+            [
+              ".github/workflows/*.yml",
+              ".github/workflows/*.yaml",
+              "**/azure-pipelines*.yml",
+              "**/azure-pipelines*.yaml",
+              ".azuredevops/**/*.yml",
+              ".azuredevops/**/*.yaml",
+              ".pipelines/**/*.yml",
+              "**/.gitlab-ci.yml",
+              "**/Jenkinsfile",
+            ]
+          regex: '\b(lint|eslint|biome (check|ci|lint)|prettier (--check|-c)|ruff|flake8|pylint|black --check|mypy|pyright|golangci-lint|go vet|staticcheck|dotnet format|checkstyle|spotless|ktlint|detekt|rubocop|clippy|cargo fmt|clang-tidy|tflint|terraform fmt|tsc)\b'
+          ignoreCase: true
+      - type: file-content
+        with:
+          paths: ["**/package.json"]
+          regex: '"(pre)?(build|test)"\s*:\s*"[^"]*\b(lint|eslint|biome|tsc|prettier --check)\b'
+  explain:
+    pass: "Style and standards checks run in the build or the PR pipeline."
+    fail: "Rules are configured but nothing fails the build or the PR when they're broken."

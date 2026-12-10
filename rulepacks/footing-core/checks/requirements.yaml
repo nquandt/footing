@@ -1,0 +1,44 @@
+# Repo health: a standard requirement format. Most of this lives in the work tracker (Azure Boards,
+# GitHub issues, Jira), which Footing can't read yet; the repo shows the templates and the link from a PR
+# back to its requirement.
+- id: requirements.template
+  title: Work items follow a standard format
+  action: Add issue or spec templates with acceptance criteria
+  category: health
+  topic: requirements-format
+  type: file-exists
+  with:
+    paths:
+      - ".github/ISSUE_TEMPLATE/*"
+      - ".github/ISSUE_TEMPLATE.md"
+      - ".gitlab/issue_templates/*"
+      - "docs/specs/**"
+      - "specs/**"
+      - "docs/requirements/**"
+      - "docs/rfcs/**"
+      - "rfcs/**"
+  explain:
+    pass: "Requirement template or specs: {{matches[0]}}."
+    fail: "No issue templates or specs folder in the repo."
+
+- id: requirements.linked
+  title: Pull requests link to their requirement
+  action: Add a PR template that asks for the work item and acceptance criteria
+  category: health
+  topic: requirements-format
+  type: file-content
+  with:
+    paths:
+      - "pull_request_template.md"
+      - ".github/pull_request_template.md"
+      - ".github/PULL_REQUEST_TEMPLATE.md"
+      - ".github/PULL_REQUEST_TEMPLATE/*.md"
+      - "docs/pull_request_template.md"
+      - ".azuredevops/pull_request_template.md"
+      - ".azuredevops/pull_request_template/**/*.md"
+      - ".gitlab/merge_request_templates/*.md"
+    regex: '\b(work item|issue|ticket|story|requirement|acceptance criteria|AB#|fixes|closes|resolves)\b'
+    ignoreCase: true
+  explain:
+    pass: 'The PR template asks for the requirement: "{{match}}".'
+    fail: "No PR template that links back to the requirement."

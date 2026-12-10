@@ -1,0 +1,28 @@
+{
+  "name": "@footing/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/app.ts"
+  },
+  "dependencies": {
+    "@footing/domain": "workspace:*",
+    "@footing/ports": "workspace:*",
+    "@footing/api-contract": "workspace:*",
+    "@footing/config": "workspace:*",
+    "@footing/store-sqlite": "workspace:*",
+    "@footing/identity-dev": "workspace:*",
+    "@footing/identity-easyauth": "workspace:*",
+    "@footing/web": "workspace:*",
+    "hono": "^4.10.0",
+    "@footing/rules": "workspace:*",
+    "@footing/cli": "workspace:*",
+    "@footing/agent-tasks": "workspace:*",
+    "@footing/secrets-env": "workspace:*"
+  },
+  "devDependencies": {
+    "@footing/agent-run-contract": "workspace:*",
+    "@footing/agent-run-fake": "workspace:*"
+  }
+}

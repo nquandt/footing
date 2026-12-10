@@ -1,0 +1,22 @@
+- id: codeowners.present
+  title: CODEOWNERS defines default owners
+  action: Add a default owner to CODEOWNERS
+  category: health
+  topic: codeowners
+  type: fact
+  with: { fact: codeowners.default_owners, op: nonEmpty }
+  explain:
+    pass: "Default owners: {{value}}."
+    fail: "No CODEOWNERS entry for * (no default owners)."
+
+- id: codeowners.valid
+  title: CODEOWNERS has no syntax errors
+  action: Fix the CODEOWNERS syntax errors
+  category: health
+  topic: codeowners
+  dependsOn: [codeowners.present]
+  type: fact
+  with: { fact: codeowners.errors, op: empty }
+  explain:
+    pass: "No syntax problems found."
+    fail: "CODEOWNERS has problems: {{value}}."

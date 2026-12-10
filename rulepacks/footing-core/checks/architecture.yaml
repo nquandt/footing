@@ -1,0 +1,48 @@
+# Level 3: the architecture and the patterns to follow are written down in the repo, where agents read
+# them. Whether the text is accurate is a judgment (agents-md.accurate, Phase 2).
+- id: architecture.documented
+  title: Application architecture is documented in the repo
+  action: Add an ARCHITECTURE.md or architecture decision records
+  category: agent-readiness
+  level: 3
+  required: true
+  topic: architecture-docs
+  type: file-exists
+  with:
+    paths:
+      - "ARCHITECTURE.md"
+      - "**/ARCHITECTURE.md"
+      - "docs/architecture/**"
+      - "doc/architecture/**"
+      - "docs/adr/**"
+      - "doc/adr/**"
+      - "docs/adrs/**"
+      - "docs/decisions/**"
+      - "adr/**"
+  explain:
+    pass: "Architecture documentation: {{matches[0]}}."
+    fail: "No ARCHITECTURE.md, docs/architecture or decision records found."
+
+- id: architecture.patterns
+  title: Patterns and conventions are written down for agents
+  action: Add a patterns and conventions section to AGENTS.md
+  category: agent-readiness
+  level: 3
+  required: true
+  topic: architecture-docs
+  type: file-content
+  with:
+    paths:
+      [
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".github/copilot-instructions.md",
+        "ARCHITECTURE.md",
+        "CONTRIBUTING.md",
+        "docs/architecture/**/*.md",
+      ]
+    regex: '^#{1,4}\s*.*\b(patterns?|conventions?|project structure|layout|layers|code organi[sz]ation|design)\b'
+    ignoreCase: true
+  explain:
+    pass: 'Found "{{match}}".'
+    fail: "No section on patterns, conventions or structure in the agent context or architecture docs."

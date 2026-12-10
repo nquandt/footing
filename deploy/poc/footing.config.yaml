@@ -1,0 +1,48 @@
+# The POC deployment's config (ADR-0021), baked into the image (FOOTING_CONFIG). Format: docs/specs/configuration.md.
+# No secrets here: the GitHub App settings and the managed identity client ids come from the container app's environment
+# (infra/main.bicep); FOOTING_IDENTITY__ADMINS from the deploy.
+server: { port: 8080, hostname: 0.0.0.0 }
+# SQLite on the replica's own disk, restored and replicated by Litestream (ADR-0003).
+store: { kind: sqlite, path: /data/footing.db }
+queue: { kind: inprocess, concurrency: 4 }
+identity: { kind: easyauth }
+# Discover + assess every 6 hours, the first run 5 minutes after start.
+schedule: { everyHours: 6, firstAfterMinutes: 5 }
+collect: { mode: clone }
+# The judge: an Agent Plane run of the agent footing, persona reader (docs/specs/agent-tasks.md#judge-footing-judge).
+# footing-id calls Agent Plane with the app role AgentPlane.Invoke; the run reads the rule pack at the tag
+# rulepacks/<id>/v<version> of this repository. No webhooks: the judge polls.
+agent:
+  client:
+    kind: http
+    baseUrl: https://agentplane.redbay-ebf50ffb.centralus.azurecontainerapps.io
+    auth:
+      type: managed-identity
+      clientId: env:FOOTING_ID_CLIENT_ID
+      audience: api://01175ea4-8d3f-4c46-a958-80e578e1d1dd
+  judge: { agent: footing, persona: reader, timeoutSeconds: 600, staleMarginSeconds: 600, dailyRunCap: 500 }
+
+connections:
+  # The footing-test-* repos (scripts/test-repos), read as the GitHub App "Footing Reader" (docs/deploy.md): it is
+  # installed on them only, with read-only Contents and Metadata. Its key stays in Key Vault (FOOTING_GITHUB_APP_KEY is
+  # `keyvault:<key id>`); the installation is looked up when FOOTING_GITHUB_APP_INSTALLATION_ID is unset. No token
+  # fallback: without FOOTING_GITHUB_APP_ID the connection fails with a clear error.
+  - id: gh-test
+    kind: github
+    displayName: GitHub · footing-test
+    config:
+      user: nquandt
+      auth:
+        type: app
+        appId: env:FOOTING_GITHUB_APP_ID
+        key: env:FOOTING_GITHUB_APP_KEY
+        installationId: env:FOOTING_GITHUB_APP_INSTALLATION_ID
+  # The footing-test project (scripts/test-repos), read as the managed identity footing-id. The identity is a Basic user
+  # of the organization and a Reader of this project only (docs/deploy.md#azure-devops-with-a-managed-identity).
+  - id: ado-nquandt
+    kind: azure-devops
+    displayName: Azure DevOps · nquandt
+    config:
+      organization: nquandt
+      projects: ["footing-test"]
+      auth: { type: managed-identity, clientId: env:FOOTING_AZURE_DEVOPS_CLIENT_ID }

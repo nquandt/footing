@@ -1,0 +1,16 @@
+{
+  "name": "@footing/web",
+  "version": "0.1.3",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./index.html": "./index.html"
+  },
+  "dependencies": {
+    "@footing/api-contract": "workspace:*",
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-router": "1.169.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}

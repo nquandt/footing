@@ -1,0 +1,1 @@
+{ "name": "healthy-web", "private": true, "dependencies": { "react": "^19.0.0", "hono": "^4.0.0" } }
