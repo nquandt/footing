@@ -15,7 +15,8 @@
       "!bun.lock",
       "!**/*.md",
       "!**/openapi.json",
-      "!apps/server/src/vendor"
+      "!apps/server/src/vendor",
+      "!apps/cli/src/local/assets.generated.ts"
     ]
   },
   "formatter": {

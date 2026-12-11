@@ -184,6 +184,7 @@ A run is kept until `expiresAt` (7 days after it ends). Clients copy what they n
 | --- | --- |
 | Agent Plane `/v1/runs` | The host. Agent `footing`, run persona `reader` for the judge (`git: read`, `pullRequest: none`); later `author` (`git: push-branch`, `pullRequest: draft`). Footing calls it as `footing-id`. Proposed registry entry: [docs/agents/footing](../agents/footing/README.md). |
 | `agent-run-fake` | Tests: Agent Plane's behaviour in memory, on an injected clock. |
+| `agent-run-local` | `footing judge`/`propose` on a developer's computer: the runs in process, the GitHub Copilot CLI as the agent ([local runs](local-runs.md)). |
 
 The POC host ([agent-host](agent-host.md)) and the on-behalf-of mode are not in this contract any more.
 

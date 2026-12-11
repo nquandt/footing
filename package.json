@@ -22,7 +22,8 @@
     "demo:data": "bun scripts/demo-data.ts",
     "demo": "bun scripts/demo-data.ts && FOOTING_CONFIG=.data/demo.config.yaml bun apps/server/src/main.ts",
     "conformance": "bun packages/adapters/agent-run-http/src/conformance-cli.ts",
-    "openapi": "bun packages/agent-run-contract/src/openapi.ts"
+    "openapi": "bun packages/agent-run-contract/src/openapi.ts",
+    "embed": "bun scripts/embed-cli-assets.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

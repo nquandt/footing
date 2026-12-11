@@ -10,6 +10,9 @@ entry, for review here and then registration in the platform's `agents` reposito
 | [`reader/preamble.md`](reader/preamble.md) | `agents/footing/reader/preamble.md` (the persona's reviewed instructions) |
 | [`reader/input.schema.json`](reader/input.schema.json) | `agents/footing/reader/input.schema.json` |
 | [`reader/output.schema.json`](reader/output.schema.json) | `agents/footing/reader/output.schema.json` |
+| [`author/preamble.md`](author/preamble.md) | `agents/footing/author/preamble.md` |
+| [`author/input.schema.json`](author/input.schema.json) | `agents/footing/author/input.schema.json` |
+| [`author/output.schema.json`](author/output.schema.json) | `agents/footing/author/output.schema.json` |
 
 Keep the two copies the same: a change here goes to the agents repository in the same change (and back).
 
@@ -29,6 +32,14 @@ rule-pack repository, and those orgs in Sand's repository list. Decided 2026-12-
 judge runs as one shared identity (footing-id style), and Sand denies every sandbox Agent Plane's audience
 (`tokenAudienceDeny`), so a sandbox of that identity cannot start runs as the Footing service
 ([deploy](../../deploy.md#identities)).
+
+## Persona `author`
+
+Applies one practice (a topic of a rule pack) to one repository as a change for review. `git: read`,
+`pullRequest: none`: it edits its copy and sets `title`, `explanation`, `files` and `stillToDo`; it never commits,
+pushes or opens a pull request. `footing propose` runs it locally and commits the listed files on a new branch
+([local runs](../../specs/local-runs.md), [ADR-0022](../../adr/0022-local-judge-and-propose.md)). The CLI embeds this
+folder (`bun run embed` after a change here).
 
 ## Persona `reader`
 

@@ -25,7 +25,8 @@
     "packages/**/testing/**/*",
     "test/**/*",
     "scripts/deploy*.ts",
-    "scripts/registry-cleanup.ts"
+    "scripts/registry-cleanup.ts",
+    "scripts/embed-cli-assets.ts"
   ],
   "exclude": ["node_modules", "**/node_modules"]
 }

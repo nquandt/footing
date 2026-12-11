@@ -30,8 +30,16 @@ runPersonas:
     instructions: reader/preamble.md
     capabilities: { git: read, pullRequest: none }   # clone only; no push, no pull-request tool
     limits: { timeoutSeconds: 3600, maxTurns: 60, hints: 3 }
-  # Later (Propose): `author`, git: push-branch (agent/footing/...), pullRequest: draft; outputs branch, pullRequestUrl,
-  # explanation. Not proposed here.
+  # Propose (proposed with the local runner, ADR-0022): the author edits its copy of the repository and sets title,
+  # explanation, files, stillToDo. It never commits or pushes: Footing commits the change on a new branch (locally:
+  # `footing propose`). A cloud run also needs the diff back (Sand S6 artifacts, or git: push-branch later).
+  - id: author
+    description: Applies one practice (a topic of a Footing rule pack) to one repository, as a change for review.
+    input: author/input.schema.json
+    output: author/output.schema.json
+    instructions: author/preamble.md
+    capabilities: { git: read, pullRequest: none }   # edits its copy only; no push, no pull-request tool
+    limits: { timeoutSeconds: 3600, maxTurns: 80, hints: 3 }
 grants:
   - { upstream: github, maxTier: read, note: "Clone the repositories Footing judges, and the rule-pack repository (rulePackRepo)." }
   - { upstream: ado, maxTier: read, note: "Clone the Azure DevOps repositories Footing judges." }
