@@ -3,12 +3,17 @@ import type {
   CliTicketDto,
   CollectJobDto,
   ConnectionDto,
+  DraftAvailability,
   MeResponse,
   MigrationDto,
+  ProposalActionName,
+  ProposalDto,
+  ProposalListResponse,
   RepoDetail,
   RepoListResponse,
   RollupDto,
   RulePackDto,
+  StartProposalBody,
   SuggestionActionName,
   SuggestionDto,
   SuggestionListResponse,
@@ -17,33 +22,58 @@ import type {
   UsageDto,
 } from "@footing/api-contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { pollInterval } from "../ui/drafts.ts";
 
 // Typed calls to apps/server (docs/specs/api.md) and the TanStack Query hooks the lenses use.
 // The contract package is shared with the server, so these types match what it returns.
 
+/** A failed call: `message` is the server's own words (problem+json `detail`), `code` its machine-readable reason. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code: string | null = null,
   ) {
     super(message);
   }
+}
+
+/** What a failed response says, in words for a person: the problem's detail, else its title, else the status. */
+export function problemMessage(status: number, statusText: string, body: unknown): { message: string; code: string | null } {
+  const p = (body && typeof body === "object" ? body : {}) as { title?: unknown; detail?: unknown; code?: unknown };
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const fallback =
+    status === 404
+      ? "Not found."
+      : status === 403
+        ? "You don't have access to this."
+        : status >= 500
+          ? `The server had a problem (${status}${statusText ? ` ${statusText}` : ""}). Try again in a moment.`
+          : `The request failed (${status}${statusText ? ` ${statusText}` : ""}).`;
+  return { message: text(p.detail) ?? text(p.title) ?? fallback, code: text(p.code) };
+}
+
+async function failure(res: Response): Promise<ApiError> {
+  const body = await res.json().catch(() => null);
+  const { message, code } = problemMessage(res.status, res.statusText, body);
+  return new ApiError(res.status, message, code);
 }
 
 async function get<T>(path: string, params: Record<string, string | undefined> = {}): Promise<T> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, v);
   const res = await fetch(`${path}${qs.size ? `?${qs}` : ""}`, { headers: { accept: "application/json" } });
-  if (!res.ok) {
-    let detail = `${res.status} ${res.statusText}`;
-    try {
-      const p = (await res.json()) as { title?: string; detail?: string };
-      detail = [p.title, p.detail].filter(Boolean).join(": ") || detail;
-    } catch {
-      // not problem+json
-    }
-    throw new ApiError(res.status, `GET ${path} failed: ${detail}`);
-  }
+  if (!res.ok) throw await failure(res);
+  return (await res.json()) as T;
+}
+
+async function post<T>(path: string, body: object = {}): Promise<T> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw await failure(res);
   return (await res.json()) as T;
 }
 
@@ -69,7 +99,7 @@ export function usePinToggle() {
   return useMutation({
     mutationFn: async ({ repoId, pinned }: { repoId: string; pinned: boolean }) => {
       const res = await fetch(`/api/v1/me/pins/${encodeURIComponent(repoId)}`, { method: pinned ? "PUT" : "DELETE" });
-      if (!res.ok) throw new ApiError(res.status, `pin failed: ${res.status}`);
+      if (!res.ok) throw await failure(res);
     },
     onMutate: async ({ repoId, pinned }) => {
       await qc.cancelQueries({ queryKey: ["me"] });
@@ -134,19 +164,73 @@ export const useSuggestions = (filter: { state?: string; topic?: string; repo?: 
 export function useSuggestionAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, action, body }: { id: string; action: SuggestionActionName; body?: object }) => {
-      const res = await fetch(`/api/v1/suggestions/${encodeURIComponent(id)}:${action}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify(body ?? {}),
-      });
-      if (!res.ok) {
-        const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
-        throw new ApiError(res.status, p.detail ?? p.title ?? `${action} failed: ${res.status}`);
-      }
-      return (await res.json()) as SuggestionDto;
-    },
+    mutationFn: ({ id, action, body }: { id: string; action: SuggestionActionName; body?: object }) =>
+      post<SuggestionDto>(`/api/v1/suggestions/${encodeURIComponent(id)}:${action}`, body),
     onSettled: () => qc.invalidateQueries({ queryKey: ["suggestions"] }),
+  });
+}
+
+// ---- Drafts (proposals, Phase 3) ----
+
+/** Can the signed-in person start a Draft on this repo, and if not, why. */
+export const useDraftAvailability = (repoId: string, enabled = true) =>
+  useQuery({
+    queryKey: ["drafts", repoId],
+    queryFn: () => get<DraftAvailability>(`/api/v1/repos/${encodeURIComponent(repoId)}/drafts`),
+    enabled,
+    staleTime: 30_000,
+  });
+
+/** Proposals, newest first. `status` is a comma list; `mine` only the caller's. */
+export const useProposals = (filter: { repo?: string; topic?: string; status?: string; mine?: boolean } = {}) =>
+  useQuery({
+    queryKey: ["proposals", filter],
+    queryFn: () =>
+      get<ProposalListResponse>("/api/v1/proposals", {
+        repo: filter.repo,
+        topic: filter.topic,
+        status: filter.status,
+        mine: filter.mine ? "true" : undefined,
+      }),
+  });
+
+/** One proposal; refetched every few seconds while its run drafts or applies, not at all otherwise. */
+export const useProposal = (id: string) =>
+  useQuery({
+    queryKey: ["proposal", id],
+    queryFn: () => get<ProposalDto>(`/api/v1/proposals/${encodeURIComponent(id)}`),
+    refetchInterval: (q) => pollInterval(q.state.data?.status),
+  });
+
+export const patchUrl = (id: string) => `/api/v1/proposals/${encodeURIComponent(id)}/patch`;
+
+function useProposalRefresh() {
+  const qc = useQueryClient();
+  return (p: ProposalDto) => {
+    qc.setQueryData(["proposal", p.id], p);
+    void qc.invalidateQueries({ queryKey: ["proposals"] });
+    void qc.invalidateQueries({ queryKey: ["suggestions"] });
+    void qc.invalidateQueries({ queryKey: ["drafts", p.repoId] });
+  };
+}
+
+/** Start a Draft for one practice on one repo (202 with the proposal). */
+export function useStartProposal() {
+  const refresh = useProposalRefresh();
+  return useMutation({
+    mutationFn: ({ repoId, body }: { repoId: string; body: StartProposalBody }) =>
+      post<ProposalDto>(`/api/v1/repos/${encodeURIComponent(repoId)}/proposals`, body),
+    onSuccess: refresh,
+  });
+}
+
+/** Apply (open the draft pull request) or discard a proposal. */
+export function useProposalAction() {
+  const refresh = useProposalRefresh();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: ProposalActionName }) =>
+      post<ProposalDto>(`/api/v1/proposals/${encodeURIComponent(id)}:${action}`),
+    onSuccess: refresh,
   });
 }
 
@@ -180,6 +264,6 @@ export async function cliTicket(version: string, file: string): Promise<CliTicke
     method: "POST",
     headers: { accept: "application/json" },
   });
-  if (!res.ok) throw new ApiError(res.status, `could not get a download ticket: ${res.status} ${res.statusText}`);
+  if (!res.ok) throw await failure(res);
   return (await res.json()) as CliTicketDto;
 }
