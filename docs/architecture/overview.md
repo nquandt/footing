@@ -2,6 +2,15 @@
 
 Status: **Proposed** · 2026-12-07
 
+> **Built so far (0.3.0).** This map is the target. Built today: `apps/server`, `apps/cli` and `apps/web` in one
+> container app (one replica; the server runs `discover` and `assess` on a timer, no runner job or queue), SQLite with
+> Litestream, the connectors `github`, `azure-devops` and `local`, and the judge as a run of the agent `footing` on
+> Agent Plane (Sand, GitHub Copilot inference). Not built: `apps/runner`, `apps/agent-host`, `apps/agent-sandbox`,
+> `packages/agent-worker`, the deploy-events connector, the queue and Key Vault secret adapters, and the top-level
+> `agents/` and `skills/` folders; drafts (Propose) are planned as Agent Plane runs as well
+> ([build plan](../plans/phase-2-3-build-plan.md)). Deploy: [deploy](../deploy.md),
+> [ADR-0021](../adr/0021-poc-deploys-like-the-platform-products.md). `bun run dev` is the server with hot reload.
+
 Footing is a repo health platform: **See** (inventory), **Assess** (maturity + health), **Improve**
 (guided, reviewed PRs). This document is the map; decisions are in [`docs/adr`](../adr), contracts in
 [`docs/specs`](../specs).
@@ -48,7 +57,7 @@ flowchart LR
     runner[Runner jobs]
   end
 
-  subgraph agents[Agent Run API: Footing agent host now, Sand / Agent Plane later]
+  subgraph agents[Agent Run API: Agent Plane on Sand]
     host[Runs + sandboxes]
   end
 
@@ -59,7 +68,7 @@ flowchart LR
   footing -->|Judge: run with typed input, MI| agents
   agents -->|clone: platform-managed read-only credentials| gh
   agents -->|clone| ado
-  agents -->|pi + Copilot engineer / Foundry| llm[Inference]
+  agents -->|GitHub Copilot through Sand| llm[Inference]
 ```
 
 ## Containers

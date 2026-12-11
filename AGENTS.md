@@ -5,7 +5,7 @@ Footing is a self-hosted repo health platform (inventory, assessment, guided imp
 
 ## Current state
 
-Proof of concept, 0.2 ([roadmap](docs/roadmap.md)): Bun workspaces monorepo with the inventory and assessment
+Proof of concept, 0.3 ([roadmap](docs/roadmap.md)): Bun workspaces monorepo with the inventory and assessment
 slice and the judge as an Agent Plane run. Runs on a laptop, or deployed to Azure Container Apps
 ([docs/deploy.md](docs/deploy.md)).
 

@@ -19,7 +19,7 @@ store: { kind: sqlite, path: /data/footing.db }
 blobs: { kind: azure-blob, account: footingdevst, container: artifacts }   # or { kind: fs, path: .data/blobs }
 queue: { kind: azure-storage, account: footingdevst, name: footing-jobs }  # or { kind: inprocess }
 secrets: { kind: keyvault, vaultUrl: https://footing-dev-kv.vault.azure.net } # or { kind: env }
-identity: { kind: easyauth, roleGroups: { admin: ["<group-id>"], rule-author: ["<group-id>"] } }  # or { kind: dev, user: ... }
+identity: { kind: easyauth, admins: ["<object-id>"], allowedGroups: ["<group-id>"] }  # or { kind: dev, user: ... }; see "Identity and schedule" below
 agent:
   client:                              # AgentRunClient: Agent Plane's /v1/runs (Judge and Propose); default { kind: none }
     kind: http                         # http | none (judged checks read unknown)
@@ -107,7 +107,7 @@ security hardening): viewer comes from the app role `Footing.Viewer`; viewer and
 `Footing.Admin`, `identity.admins` (object ids; a UPN is deprecated, still matched to `preferred_username`/`upn` with a
 startup warning) or `identity.adminGroups`. `identity.allowAnyTenantUser: true` (default false) makes every person
 signed in to the tenant viewer and contributor. A person with no role, and any app-only token, gets `403` on `/api/*`
-([deploy](../deploy.md#who-can-use-footing)). The planned `roleGroups` above is not built yet. The header is only trusted behind Easy Auth with
+([deploy](../deploy.md#who-can-use-footing)). A `rule-author` role (`roleGroups`) is planned, not built. The header is only trusted behind Easy Auth with
 every path but `/healthz` behind sign-in ([ADR-0021](../adr/0021-poc-deploys-like-the-platform-products.md)).
 
 `schedule.everyHours` (default 0, off) runs `footing discover` then `footing assess` from the server, each as a

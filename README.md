@@ -4,9 +4,10 @@ A self-hosted **repo health platform** for an engineering organization: see ever
 assess how healthy and agent-ready it is against a versioned rule set, and help teams improve, one reviewed
 pull request at a time.
 
-> Status: **early, proof of concept** (0.2). Discover and assess repos from GitHub, Azure DevOps or a local
+> Status: **early, proof of concept** (0.3). Discover and assess repos from GitHub, Azure DevOps or a local
 > checkout, on a laptop or deployed to Azure Container Apps; the judged checks run as Agent Plane runs. See the
-> results in a terminal table or the web app. Next steps are in the [roadmap](docs/roadmap.md).
+> results in a terminal table or the web app. In a deployment, people get access through the sign-in app's app
+> roles or the config's allow lists ([who can use Footing](docs/deploy.md#who-can-use-footing)). Next steps are in the [roadmap](docs/roadmap.md).
 
 ## Three jobs
 
@@ -91,9 +92,11 @@ come from env vars, e.g. `FOOTING_SERVER__PORT=9090`.
 
 | | |
 | --- | --- |
+| [Deploy](docs/deploy.md) | Deploy to Azure Container Apps: profile, config, identities, who can use Footing |
 | [Architecture overview](docs/architecture/overview.md) | Containers, layers, data flow, extension points |
 | [ADRs](docs/adr/README.md) | Decisions and why |
 | [Specs](docs/README.md#specs) | Contracts: domain, connectors, facts, rule packs, agent runtime, API, UI, storage, security, infra |
 | [Roadmap](docs/roadmap.md) | Phases and exit criteria |
 | [Open questions](docs/open-questions.md) | What we still need to decide, with proposed answers |
 | [Glossary](docs/glossary.md) | Terms |
+| [Changelog](CHANGELOG.md) | Releases |

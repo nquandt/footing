@@ -3,6 +3,14 @@
 Footing's releases. A release is a tag `v<version>` (the version in `package.json`); the POC deploys it
 ([deploy](docs/deploy.md#the-poc)). Rule packs have their own tags, `rulepacks/<id>/v<version>`.
 
+## Unreleased
+
+- Docs: brought up to date with 0.3.0 and the public repository: status 0.3 in the README and AGENTS.md; API spec
+  no longer says roles are unchecked; config example uses the real `identity` keys; ADR-0010, ADR-0015 and ADR-0021
+  amended (access by app role or allow list, Key Vault App key, tag-only `poc` environment); a manual redeploy runs
+  from the tag (`--ref v<version>`); the federated credential is `footing-poc-public`; the architecture overview says
+  what is built; broken links fixed (roadmap, improve flow).
+
 ## 0.3.0 (2026-12-10)
 
 The first release from the public repository: access by app role only, and fixes from a security review.

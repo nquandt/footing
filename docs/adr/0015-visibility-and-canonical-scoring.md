@@ -12,7 +12,8 @@ company-wide numbers stop being comparable.
 ## Decision
 
 - **Visibility default: open.** Every signed-in employee sees inventory, levels and check results for
-  every repo and team. A deployment setting (`visibility.teamResults: open | team-and-leadership`) can
+  every repo and team. (*Amended 2026-12-10:* every person with a Footing role; signing in alone gives none,
+  [ADR-0010](0010-entra-id-identity-port.md).) A deployment setting (`visibility.teamResults: open | team-and-leadership`) can
   restrict team and repo detail; company aggregates stay open.
 - **No rankings.** The UI never orders teams by score, never shows "bottom N", and never shows
   per-person metrics. Team views highlight *what worked* ("teams at level 2 used these skills") with
