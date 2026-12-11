@@ -125,7 +125,7 @@ How the steps above look and feel. A clickable prototype is in the web app at
 `/repos/<id>/draft/<topic>`. It is reached from **Draft this change** on any repo page whose next step
 has a topic. The draft is simulated in the browser (`apps/web/src/lenses/improve/draft/fakeDraft.ts`);
 the stages, wording and layout are the design. Screens are shown in the
-[propose/apply review](../research/2026-12-08-propose-apply-design.md).
+[propose/apply review](../research/2026-12-08-propose-apply-review.md).
 
 ### Design rules
 

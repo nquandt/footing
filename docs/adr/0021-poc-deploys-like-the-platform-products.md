@@ -43,7 +43,9 @@ work subscription and its resource groups are not used.
   reads the person from `X-MS-CLIENT-PRINCIPAL` (`identity.kind: easyauth`).
 - **Secrets.** The GitHub read token is a secret of the `poc` environment, passed as a secure template
   parameter into a container app secret. The storage key goes from `listKeys()` into a container app secret.
-  No Key Vault in the POC.
+  No Key Vault in the POC. *Amended 2026-12-10:* GitHub is read as a GitHub App whose key is a non-exportable Key
+  Vault key (the vault `footingkv<suffix>`); the token is only a fallback. The `poc` environment holds its settings as
+  secrets, accepts tag refs only, and every job runs on a GitHub-hosted runner ([deploy](../deploy.md#the-poc)).
 
 ## Consequences
 

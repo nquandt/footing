@@ -21,6 +21,14 @@ audit), group membership (for team mapping and admin roles), and a no-Azure path
   repos their team owns or where they're a recent contributor), `admin` (connections, policies),
   `rule-author` (publish rule packs). Roles map from Entra groups via configuration.
 
+*Amended 2026-12-10 (release 0.3.0):* signing in gives no role. A person's roles come from the sign-in app's
+app roles (`Footing.Viewer`; `Footing.Contributor`: viewer and contributor; `Footing.Admin`: all three) or from
+config allow lists: `identity.allowedPrincipals` (object ids) and `identity.allowedGroups` (group ids) give viewer and
+contributor, `identity.admins` (object ids; UPNs deprecated) and `identity.adminGroups` give admin.
+`identity.allowAnyTenantUser: true` (default `false`) makes every person of the tenant viewer and contributor. App-only
+tokens get no role on `/api/*`. `rule-author` is not built. Current rules:
+[deploy](../deploy.md#who-can-use-footing), [configuration](../specs/configuration.md#identity-and-schedule-in-a-deployment-built-2026-12-08).
+
 ## Consequences
 
 - No auth code to write or maintain for the POC; swapping to in-app OIDC later only changes the

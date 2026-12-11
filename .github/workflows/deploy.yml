@@ -3,7 +3,8 @@ name: deploy
 # the profile deploy/poc/profile.json (its config: deploy/poc/footing.config.yaml); another deployment does not run
 # this workflow: it deploys by hand with `bun scripts/deploy.ts --profile <its profile> --build local` (docs/deploy.md). The job
 # "image" builds the image with GitHub Actions and pushes it to the registry; the deploy only checks that it is there. The tag
-# must be the version in package.json. A manual run redeploys a tag that exists. The one-time setup (resource
+# must be the version in package.json. A manual run redeploys a tag that exists; run it from that tag (`--ref v<version>`):
+# the poc environment accepts tag refs only. The one-time setup (resource
 # group, deploy app, sign-in app, the "poc" environment) is in docs/deploy.md. Every job runs on a GitHub-hosted runner.
 # The environment's values are read as secrets first (masked in the logs), else as variables of the same name.
 on:

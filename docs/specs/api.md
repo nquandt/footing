@@ -72,7 +72,9 @@ return `{ items: SuggestionDto[] }`; `state` is a comma-separated list or `all` 
 caller), `:unassign` (no body). They answer 200 with the suggestion, 400 for a bad body, 403 without the
 contributor role, 404 for an unknown suggestion or method, 409 for a move its state does not allow. Each writes an
 `AuditEvent` (`suggestion.<method>`, the actor, from and to states, the body).
-Shapes are the zod schemas in `packages/api-contract`. No roles are checked yet; local dev switches between mock users with the `footing_dev_user` cookie.
+Shapes are the zod schemas in `packages/api-contract`. Roles are checked as above (viewer for `/api/*`, contributor for
+the suggestion moves, admin for `/api/v1/admin/*`); where they come from: [deploy](../deploy.md#who-can-use-footing).
+Local dev switches between mock users (each with its `roles`) with the `footing_dev_user` cookie.
 
 ## Internal (runner) endpoints
 

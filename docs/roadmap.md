@@ -35,7 +35,7 @@ and Admin (read-only). Read endpoints in [api.md](specs/api.md); `bun run demo` 
 
 - Infra: `main.bicep` deploying server with Litestream and Container Apps auth into the existing RG;
   GitHub App auth for the connector. Done 2026-12-08: `auth.type: app` reads as an installation of "Footing
-  Reader", its key a non-exportable Key Vault key that signs the App JWT ([deploy](deploy.md#github-app-footing-reader)).
+  Reader", its key a non-exportable Key Vault key that signs the App JWT ([deploy](deploy.md#github-app)).
 - Spike results recorded as ADR amendments: Litestream + MI on Blob; a Foundry structured-output
   call from the server via managed identity; a Container Apps Job started from a Storage queue.
 

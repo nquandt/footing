@@ -371,7 +371,7 @@ Its one-time setup, beyond [First setup](#first-setup):
    ```bash
    appId=$(az ad app create --display-name footing-deploy --query appId -o tsv)
    az ad sp create --id "$appId"
-   az ad app federated-credential create --id "$appId" --parameters '{"name":"footing-poc","issuer":"https://token.actions.githubusercontent.com","subject":"repo:<owner>@<owner id>/footing@<repo id>:environment:poc","audiences":["api://AzureADTokenExchange"]}'
+   az ad app federated-credential create --id "$appId" --parameters '{"name":"footing-poc-public","issuer":"https://token.actions.githubusercontent.com","subject":"repo:<owner>@<owner id>/footing@<repo id>:environment:poc","audiences":["api://AzureADTokenExchange"]}'
    az role assignment create --assignee "$appId" --role Contributor --scope "/subscriptions/<sub>/resourceGroups/rg-footing"
    ```
 
@@ -384,7 +384,8 @@ Its one-time setup, beyond [First setup](#first-setup):
    (optional). Store them as environment **secrets** (`gh secret set <name> -e poc -R <repo>`), so the run logs
    mask them; the workflow still reads a variable of the same name when there is no secret.
 
-A manual run redeploys a tag: `gh workflow run deploy.yml -R <repo> -f tag=v<version>`.
+A manual run redeploys a tag. The `poc` environment accepts tag refs only, so run the workflow from the tag too:
+`gh workflow run deploy.yml -R <repo> --ref v<version> -f tag=v<version>` (from `main` the jobs are refused).
 
 ## Not yet
 
