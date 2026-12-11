@@ -14,7 +14,8 @@
       "!docs",
       "!bun.lock",
       "!**/*.md",
-      "!**/openapi.json"
+      "!**/openapi.json",
+      "!apps/server/src/vendor"
     ]
   },
   "formatter": {

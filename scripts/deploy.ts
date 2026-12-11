@@ -23,6 +23,8 @@
  * registry; the POC's deploy workflow builds it in GitHub Actions instead. The deploy builds no image in Azure (no ACR
  * Task: its build time is billed). A missing image stops the deploy before any change.
  * The GitHub token fallback (GITHUB_READ_TOKEN) is a secret: only from the environment, never in a profile.
+ * Optional: PLATFORM_STATUS_KEY (a secret) and PLATFORM_DASHBOARD_IDS, from the environment, put Footing's live status
+ * on the platform dashboard (nquandt/platform ADR 0009); the key becomes a secret of the container app.
  * Needs: az (signed in), bun, git. The app deploy needs Contributor of the group; --base-only makes the group and the
  * AcrPull role assignment, so it needs Owner of the group (or of the subscription, the first time).
  */
@@ -373,6 +375,26 @@ export async function readFootingConfig(
   return { text, sha256: createHash("sha256").update(text).digest("hex") };
 }
 
+/**
+ * The platform dashboard's status settings (nquandt/platform ADR 0009), from PLATFORM_STATUS_KEY and
+ * PLATFORM_DASHBOARD_IDS: lower case, no spaces. Both valid: on. Neither: off. One missing or not valid: off, with a
+ * warning (the status is optional; it never stops a deploy).
+ */
+export function statusSettings(
+  key: string | undefined,
+  ids: string | undefined,
+): { key: string; ids: string } | { warning?: string } {
+  if (!key && !ids) return {};
+  const clean = (text: string | undefined) => (text ?? "").replace(/\s/g, "").toLowerCase();
+  const k = clean(key);
+  const i = clean(ids);
+  if (/^[0-9a-f]{64}$/.test(k) && /^[0-9a-f]{64}(,[0-9a-f]{64})*$/.test(i)) return { key: k, ids: i };
+  return {
+    warning:
+      "PLATFORM_STATUS_KEY (64 hex) and PLATFORM_DASHBOARD_IDS (64 hex each, commas) are both needed and valid; platform status off",
+  };
+}
+
 /** The parameters of infra/main.bicep, as an ARM parameters file. */
 export function templateParameters(input: {
   profile: Profile;
@@ -383,6 +405,8 @@ export function templateParameters(input: {
   githubToken: string;
   /** The Footing config the app reads (app deploy only): its text and sha256. */
   footingConfig?: { text: string; sha256: string };
+  /** The platform dashboard's status (statusSettings): null or absent is off. */
+  status?: { key: string; ids: string } | null;
 }): Record<string, { value: string | boolean | string[] }> {
   const { profile, names, baseOnly } = input;
   const githubApp = baseOnly ? { appId: "", keyId: "", installationId: "" } : githubAppSettings(profile);
@@ -407,6 +431,8 @@ export function templateParameters(input: {
     footingConfig: baseOnly ? "" : (input.footingConfig?.text ?? ""),
     footingConfigSha256: baseOnly ? "" : (input.footingConfig?.sha256 ?? ""),
     agentPlaneUrl: baseOnly ? "" : agentPlaneUrl(profile.agentPlaneUrl),
+    platformStatusKey: baseOnly ? "" : (input.status?.key ?? ""),
+    platformDashboardIds: baseOnly ? "" : (input.status?.ids ?? ""),
   };
   return Object.fromEntries(Object.entries(parameters).map(([name, value]) => [name, { value }]));
 }
@@ -470,6 +496,9 @@ async function main(argv: string[]): Promise<number> {
   const what = options.baseOnly ? "base resources" : `app ${tag}`;
   console.log(`deploy: ${what} in ${profile.resourceGroup} (registry ${names.registry}, storage ${names.storage})`);
   const githubToken = options.baseOnly ? "" : (process.env.GITHUB_READ_TOKEN ?? "");
+  const status = statusSettings(process.env.PLATFORM_STATUS_KEY, process.env.PLATFORM_DASHBOARD_IDS);
+  if ("warning" in status && status.warning) console.error(`deploy: ${status.warning}`);
+  const statusOn = "key" in status ? status : null;
   // Validates every value before any change (throws on a bad one).
   const parameters = templateParameters({
     profile,
@@ -479,6 +508,7 @@ async function main(argv: string[]): Promise<number> {
     tag,
     githubToken,
     footingConfig,
+    status: statusOn,
   });
   if (!options.baseOnly) {
     console.log(`deploy: config ${profile.footingConfig} (sha256 ${footingConfig?.sha256.slice(0, 12)})`);
@@ -492,6 +522,11 @@ async function main(argv: string[]): Promise<number> {
     if (profile.webhookCallerClientIds.length > 0) {
       console.log(`deploy: hooks accept tokens of ${profile.webhookCallerClientIds.join(", ")}`);
     }
+    console.log(
+      statusOn
+        ? `deploy: platform status on (dashboard IDs: ${statusOn.ids})`
+        : "deploy: platform status off (PLATFORM_STATUS_KEY or PLATFORM_DASHBOARD_IDS is not set)",
+    );
   }
 
   if (options.baseOnly) {

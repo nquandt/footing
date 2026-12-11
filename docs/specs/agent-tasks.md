@@ -122,7 +122,7 @@ Entra bearer token from its managed identity** for the audience registered with 
 `api://<clientId>`), and with Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`:
 `v1,` + base64 HMAC-SHA256 of `id.timestamp.body`, when the callback host has a `whsec_` secret).
 
-**No open path** (owner decision 2026-12-09): `/hooks/*` is behind Easy Auth like every path but `/healthz`; nothing
+**No open path** (owner decision 2026-12-09): `/hooks/*` is behind Easy Auth like every path but `/healthz` and `/v1/version`; nothing
 is excluded and no ingress is opened. Easy Auth validates the token (issuer, audience, and `allowedApplications` when
 set) and puts its claims in `X-MS-CLIENT-PRINCIPAL`; the server checks them again.
 

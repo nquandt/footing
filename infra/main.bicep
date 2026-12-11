@@ -57,6 +57,11 @@ param agentPlaneUrl string = ''
 param footingConfig string = ''
 @description('The sha256 of footingConfig: a changed config makes a new revision (a secret change alone does not).')
 param footingConfigSha256 string = ''
+@secure()
+@description('Optional: the key of the status endpoint of Footing for the platform dashboard (64 hex; nquandt/platform ADR 0009). Empty: the status is off.')
+param platformStatusKey string = ''
+@description('Optional: the endpoint IDs of the platform dashboard that may ask for the status (64 hex each, commas). Used only with platformStatusKey.')
+param platformDashboardIds string = ''
 
 var tags = { product: 'footing' }
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
@@ -225,6 +230,15 @@ var githubAppEnv = concat(
   empty(githubAppInstallationId) ? [] : [{ name: 'FOOTING_GITHUB_APP_INSTALLATION_ID', value: githubAppInstallationId }]
 )
 var agentPlaneEnv = empty(agentPlaneUrl) ? [] : [{ name: 'FOOTING_AGENT__CLIENT__BASE_URL', value: agentPlaneUrl }]
+// The platform dashboard's live status (apps/server/src/status.ts): both set, or off. The key is a secret of the app.
+var statusOn = !empty(platformStatusKey) && !empty(platformDashboardIds)
+var statusSecrets = statusOn ? [{ name: 'platform-status-key', value: platformStatusKey }] : []
+var statusEnv = statusOn
+  ? [
+      { name: 'PLATFORM_STATUS_KEY', secretRef: 'platform-status-key' }
+      { name: 'PLATFORM_DASHBOARD_IDS', value: platformDashboardIds }
+    ]
+  : []
 
 resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
   name: appName
@@ -245,11 +259,14 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
         transport: 'auto'
       }
       registries: [{ server: registry.properties.loginServer, identity: identity.id }]
-      secrets: [
-        { name: 'storage-key', value: storage.listKeys().keys[0].value }
-        { name: 'github-token', value: empty(githubToken) ? 'unset' : githubToken }
-        { name: 'footing-config', value: footingConfig }
-      ]
+      secrets: concat(
+        [
+          { name: 'storage-key', value: storage.listKeys().keys[0].value }
+          { name: 'github-token', value: empty(githubToken) ? 'unset' : githubToken }
+          { name: 'footing-config', value: footingConfig }
+        ],
+        statusSecrets
+      )
     }
     template: {
       // Exactly one replica: SQLite has one writer, and the schedule runs in the server.
@@ -295,7 +312,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
               { name: 'FOOTING_ID_CLIENT_ID', value: identity.properties.clientId }
             ],
             githubAppEnv,
-            agentPlaneEnv
+            agentPlaneEnv,
+            statusEnv
           )
           probes: [
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8080 } }
@@ -317,7 +335,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
   dependsOn: [acrPull, backupContainer]
 }
 
-// Sign-in for people and services (Container Apps authentication, Entra). Only /healthz is open: the server trusts
+// Sign-in for people and services (Container Apps authentication, Entra). Only /healthz and /v1/version are open (both
+// read-only, no data: the version for the platform dashboard and its register step): the server trusts
 // the X-MS-CLIENT-PRINCIPAL header, so every other path, /hooks/* too, must come through Easy Auth.
 // Easy Auth lets in anyone of the tenant with a token for the sign-in app: the server gives roles only from the sign-in
 // app's app roles or the config's allow lists (identity.allowedPrincipals, identity.allowedGroups), and none to an
@@ -332,7 +351,7 @@ resource auth 'Microsoft.App/containerApps/authConfigs@2024-03-01' = if (deployA
     globalValidation: {
       unauthenticatedClientAction: 'RedirectToLoginPage'
       redirectToProvider: 'azureactivedirectory'
-      excludedPaths: ['/healthz']
+      excludedPaths: ['/healthz', '/v1/version']
     }
     identityProviders: {
       azureActiveDirectory: {

@@ -14,6 +14,16 @@ the generated typed client. Version prefix `/api/v1`; breaking changes get `/api
 - Errors: RFC 9457 problem+json.
 - Every mutating endpoint writes an `AuditEvent`.
 
+## Open endpoints (no sign-in)
+
+Easy Auth excludes these two paths only ([infra/main.bicep](../../infra/main.bicep)); both are read-only and carry
+no data.
+
+| Method & path | Answer |
+| --- | --- |
+| `GET /healthz` | `{ status: "ok", version }`: `version` is `FOOTING_VERSION` as set (the image tag, `v0.4.0`), else `dev`. The liveness and startup probes and the deploy read it. |
+| `GET /v1/version` | `{ version, api, requires }`, the shape of the platform's other products (Sand, Agent Plane, Switchboard, Orchestra). `version`: the image tag without the `v` (`0.4.0`), else the version in `package.json`. `api`: the version of this API (`/api/v1`), 1; a breaking change increments it. `requires`: what this version needs from other products; with `agent.client.kind: http` it is `{ agentplane: { version: ">=0.8.0", api: 1 } }`, else `{}`. The platform dashboard reads it (its register step and the compatibility check; nquandt/platform ADR 0009). |
+
 ## Public endpoints (v1, by phase)
 
 | Method & path | Purpose | Role | Phase |

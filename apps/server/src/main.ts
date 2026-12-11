@@ -11,10 +11,12 @@ import { openSqliteStore } from "@footing/store-sqlite";
 import web from "@footing/web/index.html";
 import { createApp } from "./app.ts";
 import { startSchedule } from "./schedule.ts";
+import { startPlatformStatus } from "./status.ts";
+import { footingVersion, versionInfo } from "./version.ts";
 import { webhookCaller } from "./webhook-caller.ts";
 
 // Composition root: sqlite store, dev identity locally or Easy Auth when deployed, rule packs from disk, and
-// the web SPA bundled by Bun's HTML import. Every path that isn't the API or /healthz serves the SPA, which routes
+// the web SPA bundled by Bun's HTML import. Every path that isn't the API, /healthz or /v1/version serves the SPA, which routes
 // on the client.
 const loaded = loadConfig();
 const { config } = loaded;
@@ -65,7 +67,9 @@ const easyAuth = {
   allowAnyTenantUser: config.identity.allowAnyTenantUser,
 };
 if (config.identity.kind === "easyauth") for (const w of easyAuthWarnings(easyAuth)) console.warn(`warning: ${w}`);
+const info = versionInfo(footingVersion(), config.agent.client);
 const app = createApp({
+  version: info,
   store,
   identity:
     config.identity.kind === "easyauth"
@@ -83,6 +87,7 @@ const server = Bun.serve({
   routes: {
     "/api/*": app.fetch,
     "/healthz": app.fetch,
+    "/v1/version": app.fetch,
     "/hooks/*": app.fetch,
     "/*": web,
   },
@@ -93,11 +98,17 @@ console.log(`footing server on ${server.url} (store: ${storePath})`);
 
 const cli = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const configArgs = loaded.file ? ["--config", loaded.file] : [];
-if (
-  startSchedule({
-    ...config.schedule,
-    command: (step) => [process.execPath, cli, step, ...configArgs, "--db", storePath],
-  })
-) {
-  console.log(`schedule: discover + assess every ${config.schedule.everyHours}h`);
-}
+const scheduled = startSchedule({
+  ...config.schedule,
+  command: (step) => [process.execPath, cli, step, ...configArgs, "--db", storePath],
+});
+if (scheduled) console.log(`schedule: discover + assess every ${config.schedule.everyHours}h`);
+
+// The platform dashboard (optional; never throws, not awaited): off without PLATFORM_STATUS_KEY and
+// PLATFORM_DASHBOARD_IDS.
+startPlatformStatus({
+  info,
+  packs: () => packs.length,
+  agentClient: config.agent.client.kind,
+  schedule: scheduled,
+});

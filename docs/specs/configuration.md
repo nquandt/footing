@@ -108,7 +108,7 @@ security hardening): viewer comes from the app role `Footing.Viewer`; viewer and
 startup warning) or `identity.adminGroups`. `identity.allowAnyTenantUser: true` (default false) makes every person
 signed in to the tenant viewer and contributor. A person with no role, and any app-only token, gets `403` on `/api/*`
 ([deploy](../deploy.md#who-can-use-footing)). A `rule-author` role (`roleGroups`) is planned, not built. The header is only trusted behind Easy Auth with
-every path but `/healthz` behind sign-in ([ADR-0021](../adr/0021-poc-deploys-like-the-platform-products.md)).
+every path but `/healthz` and `/v1/version` behind sign-in ([ADR-0021](../adr/0021-poc-deploys-like-the-platform-products.md)).
 
 `schedule.everyHours` (default 0, off) runs `footing discover` then `footing assess` from the server, each as a
 child process with the same config and database; `schedule.firstAfterMinutes` (default 5) delays the first run.

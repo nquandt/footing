@@ -96,7 +96,7 @@ Signed in with `az` as an owner of the subscription (or of the resource group), 
 2. <a id="sign-in-app"></a>**Sign-in app.** An Entra app (for example "Footing") with ID tokens on and the redirect
    URI `https://<FQDN>/.auth/login/aad/callback` (add it after the first deploy). Its client ID is the profile's
    `clientId`. Container Apps authentication (Easy Auth) uses it: issuer `https://login.microsoftonline.com/<tenant
-   ID>/v2.0`, audiences `api://<clientId>` and `<clientId>`; every path but `/healthz` needs a sign-in. Signing in
+   ID>/v2.0`, audiences `api://<clientId>` and `<clientId>`; every path but `/healthz` and `/v1/version` needs a sign-in. Signing in
    gives no role: add the app roles and assign people ([Who can use Footing](#who-can-use-footing)).
 
 3. **The config and the identities.** Write the config ([The config](#the-config)); set up the
@@ -307,7 +307,7 @@ Admins by UPN are deprecated: `identity.admins` (`FOOTING_ADMINS`) takes Entra o
 ## Run webhooks from Agent Plane
 
 Optional ([agent tasks](specs/agent-tasks.md#webhooks)); the judge polls without them. `/hooks/agent-runs` stays
-behind Easy Auth like every path but `/healthz`: **never exclude `/hooks/*` and never open another ingress**. Agent
+behind Easy Auth like every path but `/healthz` and `/v1/version`: **never exclude `/hooks/*` and never open another ingress**. Agent
 Plane calls with an app-only Entra token from its managed identity; Easy Auth validates it and Footing checks the
 caller again. To turn them on (Entra and Agent Plane steps):
 
@@ -387,9 +387,28 @@ Its one-time setup, beyond [First setup](#first-setup):
 A manual run redeploys a tag. The `poc` environment accepts tag refs only, so run the workflow from the tag too:
 `gh workflow run deploy.yml -R <repo> --ref v<version> -f tag=v<version>` (from `main` the jobs are refused).
 
+### The platform dashboard
+
+Optional, as for the platform's other products (nquandt/platform `dashboard/README.md`, "Register a product"). Without
+these settings Footing deploys and runs as before and does not show on the dashboard.
+
+- **Deploys.** After the deploy, the step "Register with the platform dashboard" of `deploy.yml` runs
+  `bun apps/server/src/vendor/platform-status.ts register --product footing ...`: it takes a token for the dashboard
+  with `az` (the workflow is signed in as `footing-deploy`), reads `api` and `requires` from the app's open
+  `GET /v1/version`, and posts the deploy. It never fails the deploy. It needs the `poc` secrets
+  `PLATFORM_DASHBOARD_URL` and `PLATFORM_DASHBOARD_AUDIENCE` (`api://<dashboard client ID>`), and on the dashboard's
+  side: the app role `Platform.Register` of the dashboard's Entra app assigned to `footing-deploy`, and
+  `"footing": "<app ID of footing-deploy>"` in the dashboard's `DASHBOARD_REGISTRARS` (then redeploy the dashboard).
+- **Live status.** The server answers the dashboard over iroh (`platform/status/1`; `apps/server/src/status.ts`,
+  `apps/server/src/vendor/platform-status.ts`, the optional package `@number0/iroh`) when the app has
+  `PLATFORM_STATUS_KEY` and `PLATFORM_DASHBOARD_IDS`. Set the `poc` secrets `PLATFORM_STATUS_KEY` (`openssl rand -hex
+  32`; keep it, so the endpoint ID does not change) and `PLATFORM_DASHBOARD_IDS` (the `endpointId` of the dashboard's
+  `GET /v1/version`). The deploy gives them to the app (the key as the Container Apps secret `platform-status-key`)
+  only when both are set and valid; otherwise it warns and the status is off. A deploy by hand reads them from the
+  environment.
+
 ## Not yet
 
-- Registration with the platform dashboard (its optional step in the products' workflows).
 - The agent host and runner jobs (ADR-0009's later phases); the propose/apply flow is a prototype on fake data.
 - Litestream with the managed identity: Litestream 0.3.13 reads Blob storage with the account key (the app's secret
   `storage-key`), replica URL `abs://<account>@litestream/footing.db`. Litestream 0.5 can use the identity.
