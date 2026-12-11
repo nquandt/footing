@@ -14,6 +14,7 @@ const LENSES = [
   { to: "/improve", label: "Improve" },
   { to: "/migration", label: "Migration" },
   { to: "/guide", label: "Guide" },
+  { to: "/cli", label: "CLI" },
 ] as const;
 
 export function Shell() {

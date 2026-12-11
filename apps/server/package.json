@@ -19,7 +19,9 @@
     "@footing/rules": "workspace:*",
     "@footing/cli": "workspace:*",
     "@footing/agent-tasks": "workspace:*",
-    "@footing/secrets-env": "workspace:*"
+    "@footing/secrets-env": "workspace:*",
+    "@footing/http-fetch": "workspace:*",
+    "@footing/managed-identity": "workspace:*"
   },
   "optionalDependencies": {
     "@number0/iroh": "1.2.0"

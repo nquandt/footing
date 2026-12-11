@@ -36,7 +36,8 @@ export function GuideLens() {
       </div>
       <p className="lead">
         Footing reads each repo, checks it against a shared set of practices (a rule pack), and suggests the next
-        practice to adopt. It's there to show where you are and what would help, not to grade people.
+        practice to adopt. It's there to show where you are and what would help, not to grade people. To judge a repo on
+        your own computer, <Link to="/cli">install the CLI</Link>.
       </p>
 
       <div className="grid grid-text">

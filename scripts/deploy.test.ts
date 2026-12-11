@@ -151,6 +151,27 @@ test("the Agent Plane URL: a placeholder in the config needs agentPlaneUrl, whic
   expect(templateParameters({ ...input, profile: profileOf(BASE), baseOnly: false }).agentPlaneUrl?.value).toBe("");
 });
 
+test("parameters: the CLI uploader's object id goes to the base deploy only, and must be a GUID", () => {
+  const id = "0B6F9A3E-1C2D-4E5F-8A9B-0C1D2E3F4A5B";
+  const input = { names: NAMES, tag: "v0.1.0", githubToken: "" };
+  const profile = profileOf(BASE, { FOOTING_CLI_UPLOADER_PRINCIPAL_ID: id });
+  expect(profile.cliUploaderPrincipalId).toBe(id);
+  expect(templateParameters({ ...input, profile, baseOnly: true }).cliUploaderPrincipalId?.value).toBe(
+    id.toLowerCase(),
+  );
+  expect(templateParameters({ ...input, profile, baseOnly: false }).cliUploaderPrincipalId?.value).toBe("");
+  expect(templateParameters({ ...input, profile: profileOf(BASE), baseOnly: true }).cliUploaderPrincipalId?.value).toBe(
+    "",
+  );
+  expect(() =>
+    templateParameters({
+      ...input,
+      profile: profileOf({ ...BASE, cliUploaderPrincipalId: "footing-deploy" }),
+      baseOnly: true,
+    }),
+  ).toThrow("object id");
+});
+
 test("parameters: base mode deploys no app, no token, no config", () => {
   const params = templateParameters({
     profile: profileOf({ ...BASE, clientId: "c-1", githubAppId: "123", webhookCallerClientIds: ["nope"] }),
@@ -222,9 +243,9 @@ test("platform status: both valid is on (lower case, no spaces); none is off; on
   expect(off.platformDashboardIds?.value).toBe("");
 });
 
-test("infra/main.bicep opens only /healthz and /v1/version", async () => {
+test("infra/main.bicep opens only /healthz, /v1/version and the ticket download /cli/download", async () => {
   const bicep = await Bun.file(join(import.meta.dir, "../infra/main.bicep")).text();
-  expect(bicep).toContain("excludedPaths: ['/healthz', '/v1/version']");
+  expect(bicep).toContain("excludedPaths: ['/healthz', '/v1/version', '/cli/download']");
 });
 
 test("infra/main.bicep declares every parameter the deploy sends", async () => {

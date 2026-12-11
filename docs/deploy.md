@@ -13,6 +13,7 @@ deployment keeps (best outside this repository). The image holds no deployment's
 | Build and deploy by hand | `bun scripts/deploy.ts --profile <file> --build local`: Docker buildx builds the image here and pushes it to the deployment's registry, then the deploy runs. No CI needed |
 | The POC | [`deploy/poc/`](../deploy/poc): its profile and config, an example for others. Its workflow [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys a tag `v*` ([The POC](#the-poc)) |
 | Checks | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): `bun run check` and a Bicep compile |
+| The CLI | standalone `footing` programs in the storage account's private container `cli`, served by the web app's "Install the CLI" page ([The CLI release](#the-cli-release)); never in the image |
 
 ## What a deployment needs
 
@@ -90,13 +91,17 @@ Signed in with `az` as an owner of the subscription (or of the resource group), 
    ```
 
    It creates the group, the registry `footing<suffix>`, the identity `footing-id` and its AcrPull, the logs, the
-   environment `footing-env`, and the storage account with the blob container `litestream`. Rerun it after a change
-   to the base resources in `infra/main.bicep`. Add `--key-vault` for the [GitHub App](#github-app)'s key.
+   environment `footing-env`, and the storage account with the blob containers `litestream` and `cli` (with
+   footing-id's Storage Blob Data Reader on `cli`; [The CLI release](#the-cli-release)). Rerun it after a change
+   to the base resources in `infra/main.bicep`. Add `--key-vault` for the [GitHub App](#github-app)'s key. With
+   `FOOTING_CLI_UPLOADER_PRINCIPAL_ID=<object id>` (or the profile field `cliUploaderPrincipalId`) it also gives that
+   service principal, the one that uploads the CLI release, Storage Blob Data Contributor on `cli`.
 
 2. <a id="sign-in-app"></a>**Sign-in app.** An Entra app (for example "Footing") with ID tokens on and the redirect
    URI `https://<FQDN>/.auth/login/aad/callback` (add it after the first deploy). Its client ID is the profile's
    `clientId`. Container Apps authentication (Easy Auth) uses it: issuer `https://login.microsoftonline.com/<tenant
-   ID>/v2.0`, audiences `api://<clientId>` and `<clientId>`; every path but `/healthz` and `/v1/version` needs a sign-in. Signing in
+   ID>/v2.0`, audiences `api://<clientId>` and `<clientId>`; every path but `/healthz`, `/v1/version` and the ticket download
+   `/cli/download` needs a sign-in. Signing in
    gives no role: add the app roles and assign people ([Who can use Footing](#who-can-use-footing)).
 
 3. **The config and the identities.** Write the config ([The config](#the-config)); set up the
@@ -353,18 +358,67 @@ A deploy with a tag whose image already exists makes no new revision unless the 
 under the same tag, delete it first (`az acr repository delete -n <registry> --image footing:<tag>`), push the new one
 (`--build local`), deploy, then `az containerapp revision restart` the active revision so it pulls the new image.
 
+## The CLI release
+
+Engineers install the `footing` CLI from their Footing: the page **CLI** (`/cli`) of the web app, behind the same
+sign-in as the rest. Anyone with a Footing role (viewer or more) may download it. The pattern is Sand's (its
+`docs/release.md`): the deployment is the release channel of the organization, and the engineer needs only the
+address and a work account.
+
+- **Build.** [`scripts/build-cli.ts`](../scripts/build-cli.ts) cross-compiles `apps/cli/src/main.ts` on one Linux
+  computer with `bun build --compile --target=<bun target>` into `dist/cli/<version>/`: `footing-windows-x64.exe`,
+  `footing-linux-x64`, `footing-darwin-arm64`, `footing-darwin-x64` (about 65-100 MB each: Bun is inside), `SHA256SUMS`
+  (`sha256sum -c` format) and `manifest.json` (version, commit, and the SHA-256 and size of each program).
+  `--target <t>` builds fewer for a quick local check.
+- **Upload.** The release workflow's job `cli` (after `image`, before `deploy`) builds the folder, checks it with
+  `sha256sum -c`, signs in as `footing-deploy` (OIDC) and uploads it to the container `cli` of the storage account
+  `footingst<suffix>` as `<version>/`, then `latest.json` (a copy of its manifest; `no-cache`). The folder goes first,
+  so `latest.json` never names a folder that is not complete. It writes with `--auth-mode login` (no account key).
+  The same files are attached to the GitHub release of the tag. A failed build or upload fails the job, and the
+  deploy does not run. A redeploy of an older tag points `latest.json` back to it.
+- **Serve.** The app reads the container with footing-id's Entra token (Storage Blob Data Reader on `cli`;
+  `FOOTING_CLI_ACCOUNT`, `FOOTING_CLI_CONTAINER`). It only ever reads `latest.json` and the known files of a valid
+  version ([api](specs/api.md#the-cli-release)).
+- **Install.** The page shows the release and a button per system. "Show the install command" asks the server for a
+  download ticket (10 minutes, sealed with a key of the server process) and gives one line: PowerShell on Windows
+  (into `%LOCALAPPDATA%\footing\bin`, added to the user's `Path` once), `curl` on Linux and macOS (into
+  `~/.local/bin`). The line checks the SHA-256 before it installs. A terminal has no sign-in, so the ticket is the
+  permission for that one file; Easy Auth lets `/cli/download` through and the server checks the ticket. A download
+  with the command gets no "from the internet" mark (no SmartScreen prompt, no macOS quarantine); the direct download
+  link does. Nobody tested the macOS programs on a Mac yet.
+- **Update.** `footing update --url <address>` (or `FOOTING_URL`) compares the CLI's version with the open
+  `GET /v1/version` and points to the page; it does not download (it has no sign-in to Footing).
+
+The container is private (`publicAccess: None`; the account has no anonymous blob access, TLS 1.2, Standard_LRS) and
+both roles are on the container only, so neither identity reaches the Litestream copy through them. The account keeps
+shared key access: Litestream 0.3 authenticates with the account key ([Not yet](#not-yet)).
+
+**One-time grant for a release workflow.** The deploy app is only Contributor of the group, which cannot create
+role assignments, so the owner gives it the upload role once, with the base deploy (Owner):
+
+```bash
+uploader=$(az ad sp show --id <app ID of footing-deploy> --query id -o tsv)
+FOOTING_CLI_UPLOADER_PRINCIPAL_ID=$uploader bun scripts/deploy.ts --profile deploy/poc/profile.json --base-only
+```
+
+That also makes the container `cli` and footing-id's reader role. Without the base deploy the job `cli` fails at the
+upload (403) and the release stops before the deploy. A deployment by hand needs no uploader: upload the folder with
+any identity that has Storage Blob Data Contributor on `cli`, with the two `az storage blob` commands of the job.
+
 ## The POC
 
 The owner's deployment: profile [`deploy/poc/profile.json`](../deploy/poc/profile.json) (`rg-footing`, centralus),
 config [`deploy/poc/footing.config.yaml`](../deploy/poc/footing.config.yaml). A tag `v<version>` runs
 [`deploy.yml`](../.github/workflows/deploy.yml): job `image` builds and pushes the image with GitHub Actions; the
-deploy job cleans the registry and runs `bun scripts/deploy.ts --profile deploy/poc/profile.json --tag <tag>`. Other
+job `cli` builds and uploads the [CLI release](#the-cli-release); the deploy job cleans the registry and runs
+`bun scripts/deploy.ts --profile deploy/poc/profile.json --tag <tag>`. Other
 deployments do not run this workflow.
 
 Its one-time setup, beyond [First setup](#first-setup):
 
 1. **Deploy app** `footing-deploy`: an Entra app with a federated credential for the GitHub environment `poc`, and
-   Contributor on `rg-footing` only. GitHub sends the subject with the owner and repository IDs,
+   Contributor on `rg-footing` only, and Storage Blob Data Contributor on the container `cli` from the base deploy
+   ([The CLI release](#the-cli-release)). GitHub sends the subject with the owner and repository IDs,
    `repo:<owner>@<owner id>/footing@<repo id>:environment:poc` (the plain `repo:<owner>/footing:...` form does not
    match: AADSTS700213).
 

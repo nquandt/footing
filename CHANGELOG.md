@@ -5,6 +5,23 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- The CLI release ([deploy](docs/deploy.md#the-cli-release)): a release builds standalone `footing` programs for
+  windows-x64, linux-x64, darwin-arm64 and darwin-x64 (`scripts/build-cli.ts`, `bun build --compile --target`, with
+  `SHA256SUMS` and `manifest.json`). The release workflow's new job `cli` (after `image`, before `deploy`) uploads them
+  to the private Blob container `cli` as `<version>/` and points `latest.json` at them, signed in with OIDC (no
+  account key), and attaches them to the GitHub release; a failed upload stops the deploy. Not in the image.
+- Server: `GET /api/v1/cli` (the latest release), `GET /api/v1/cli/<version>/<file>` (streamed from Blob storage with
+  footing-id's token) and `POST /api/v1/cli/<version>/<file>/ticket`, for anyone with a Footing role; only the known
+  files of a valid version reach the store. `GET /cli/download?ticket=` serves one file for 10 minutes without
+  sign-in, for a terminal command; Easy Auth now lets that one path through ([api](docs/specs/api.md#the-cli-release)).
+- Web: the page **CLI** (`/cli`): a one-line install command per system (PowerShell or `curl`; it checks the SHA-256
+  before it installs), the download and the hash, the prerequisites and a quick start of `judge` and `propose`.
+- CLI: `footing update [--url <address>]` compares with a deployed Footing's `GET /v1/version` (exit 0 the same, 10
+  different) and points to its install page; the CLI has no sign-in to Footing, so it does not download.
+- Infra: the base deploy makes the container `cli` with Storage Blob Data Reader for footing-id and, with
+  `FOOTING_CLI_UPLOADER_PRINCIPAL_ID` (profile `cliUploaderPrincipalId`), Storage Blob Data Contributor for the
+  release's deploy app, both on the container only. The app gets `FOOTING_CLI_ACCOUNT` and `FOOTING_CLI_CONTAINER`.
+  **Before the next release:** run the base deploy once with the uploader (docs/deploy.md, "One-time grant").
 - CLI: `footing judge <path>` and `footing propose <path> --practice <topic>` run Footing's judge and a new author
   agent on the developer's computer, for any git checkout (GitHub, Azure DevOps, another remote or none), with no
   server, config, Agent Plane or Azure ([ADR-0022](docs/adr/0022-local-judge-and-propose.md), Proposed;

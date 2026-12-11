@@ -3,7 +3,8 @@
 //
 // Two modes, because the release workflow's deploy app is only Contributor of the group:
 // - deployBase=true (the owner, once: `bun scripts/deploy.ts --base-only`): the registry, the identity and its
-//   AcrPull, the log workspace, the Container Apps environment, the storage account and its blob container, and
+//   AcrPull, the log workspace, the Container Apps environment, the storage account and its blob containers (the
+//   Litestream copy, and the CLI release with its two data roles: footing-id reads, the release uploader writes), and
 //   with deployKeyVault=true (`--key-vault`) the Key Vault that holds the GitHub App's key, with the identity's
 //   "Key Vault Crypto User". The role assignments need Owner (or User Access Administrator) of the group.
 // - deployApp=true (each release): only the container app. The base resources are read as `existing`.
@@ -21,6 +22,10 @@ param identityName string = 'footing-id'
 param environmentName string = 'footing-env'
 param logsName string = 'footing-logs'
 param backupContainerName string = 'litestream'
+@description('The private blob container of the CLI release (docs/deploy.md#the-cli-release): <version>/<file> and latest.json.')
+param cliContainerName string = 'cli'
+@description('Base mode: the object id of the service principal that uploads the CLI release (the deploy app of the release workflow). It gets "Storage Blob Data Contributor" on the CLI container. Empty: no uploader role (grant it by hand, docs/deploy.md#the-cli-release).')
+param cliUploaderPrincipalId string = ''
 @description('The Key Vault for the GitHub App key: "footingkv<suffix>". Made only with deployKeyVault.')
 param keyVaultName string = ''
 param appName string = 'footing'
@@ -67,6 +72,9 @@ var tags = { product: 'footing' }
 var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 // Key Vault Crypto User: use keys (sign), not manage or export them.
 var roleKeyVaultCryptoUser = '12338af0-0e69-4776-bea7-57ae8d297424'
+// The CLI release: footing-id reads it (the server streams the files), the release workflow's deploy app writes it.
+var roleBlobDataReader = '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1'
+var roleBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
 // == Base resources
 
@@ -144,6 +152,35 @@ resource backupContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
   parent: blobService
   name: backupContainerName
   properties: { publicAccess: 'None' }
+}
+
+// The CLI release (docs/deploy.md#the-cli-release): private, read and written with Entra tokens only. The roles are
+// on the container, not the account: neither identity reaches the Litestream copy through them. (The account keeps
+// its keys: Litestream authenticates with the account key.)
+resource cliContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = if (deployBase) {
+  parent: blobService
+  name: cliContainerName
+  properties: { publicAccess: 'None' }
+}
+
+resource cliReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployBase) {
+  name: guid(storageNew.id, cliContainerName, identityName, roleBlobDataReader)
+  scope: cliContainer
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleBlobDataReader)
+    principalId: identityNew!.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource cliUploader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployBase && !empty(cliUploaderPrincipalId)) {
+  name: guid(storageNew.id, cliContainerName, cliUploaderPrincipalId, roleBlobDataContributor)
+  scope: cliContainer
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleBlobDataContributor)
+    principalId: cliUploaderPrincipalId
+    principalType: 'ServicePrincipal'
+  }
 }
 
 // The GitHub App's private key lives here as a non-exportable RSA key (docs/deploy.md): Footing asks Key Vault to
@@ -308,8 +345,11 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
               { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
               // The user-assigned identity the app asks for Azure DevOps tokens with.
               { name: 'FOOTING_AZURE_DEVOPS_CLIENT_ID', value: adoIdentity.properties.clientId }
-              // footing-id: the identity the app calls Agent Plane with (agent.client, AgentPlane.Invoke).
+              // footing-id: the identity the app calls Agent Plane with (agent.client, AgentPlane.Invoke), and reads
+              // the CLI release with (Storage Blob Data Reader on the container).
               { name: 'FOOTING_ID_CLIENT_ID', value: identity.properties.clientId }
+              { name: 'FOOTING_CLI_ACCOUNT', value: storageName }
+              { name: 'FOOTING_CLI_CONTAINER', value: cliContainerName }
             ],
             githubAppEnv,
             agentPlaneEnv,
@@ -336,7 +376,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
 }
 
 // Sign-in for people and services (Container Apps authentication, Entra). Only /healthz and /v1/version are open (both
-// read-only, no data: the version for the platform dashboard and its register step): the server trusts
+// read-only, no data: the version for the platform dashboard and its register step), and /cli/download, which
+// answers only to a download ticket that a signed-in person's page made (the server reads no principal there): the server trusts
 // the X-MS-CLIENT-PRINCIPAL header, so every other path, /hooks/* too, must come through Easy Auth.
 // Easy Auth lets in anyone of the tenant with a token for the sign-in app: the server gives roles only from the sign-in
 // app's app roles or the config's allow lists (identity.allowedPrincipals, identity.allowedGroups), and none to an
@@ -351,7 +392,7 @@ resource auth 'Microsoft.App/containerApps/authConfigs@2024-03-01' = if (deployA
     globalValidation: {
       unauthenticatedClientAction: 'RedirectToLoginPage'
       redirectToProvider: 'azureactivedirectory'
-      excludedPaths: ['/healthz', '/v1/version']
+      excludedPaths: ['/healthz', '/v1/version', '/cli/download']
     }
     identityProviders: {
       azureActiveDirectory: {

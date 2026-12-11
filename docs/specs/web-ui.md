@@ -13,6 +13,7 @@ Every lens exists over the read API, ahead of its phase, so the local data can b
 | `/home?pinned=` | Home (the landing page) | your teams' progress toward their goal, your repos (pinned and team) with the next step; an admin with no team sees the teams directory |
 | `/teams/{id}` | Team | goal, progress and trend, repos, practices adopted |
 | `/guide` | Guide | levels, repo health, result meanings, goals and comparisons |
+| `/cli` | Install the CLI | the deployment's CLI release (`GET /api/v1/cli`): a button per system, a one-line install command made with a download ticket (PowerShell on Windows, `curl` elsewhere; it checks the SHA-256 before it installs), the download link and the hash, the prerequisites (`git`, the Copilot CLI and a plan; `footing doctor`, `footing login`) and a quick start of `judge` and `propose`. Without a release it shows the build from a clone ([api](api.md#the-cli-release)) |
 | `/health?connection=&namespace=` | Organization | only live levels (levels with checks); teams table in name order |
 | `/repos/{id}` | Repo | where it stands against its goal and the one next step; checks split into level and repo health; technical details collapsed |
 | `/inventory?q=&platform=&connection=&namespace=&level=&owner=&team=&pinned=&check=&status=&archived=&sort=&dir=` | Repos | quick filters (pinned, my teams, no owner…), team column, CSV export |

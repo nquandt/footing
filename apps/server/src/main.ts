@@ -2,14 +2,17 @@ import { fileURLToPath } from "node:url";
 import { handleRunWebhook } from "@footing/agent-tasks";
 import { createAgentRunClient } from "@footing/cli/judge";
 import { loadConfig, resolvePath } from "@footing/config";
+import { fetchHttpClient } from "@footing/http-fetch";
 import { devIdentityProvider } from "@footing/identity-dev";
 import { easyAuthIdentityProvider, easyAuthWarnings } from "@footing/identity-easyauth";
+import { managedIdentityTokens } from "@footing/managed-identity";
 import { type RunSignal, systemClock } from "@footing/ports";
 import { loadRulePackDir } from "@footing/rules";
 import { envSecretStore } from "@footing/secrets-env";
 import { openSqliteStore } from "@footing/store-sqlite";
 import web from "@footing/web/index.html";
 import { createApp } from "./app.ts";
+import { blobCliStore, cliStoreFromEnv, STORAGE_RESOURCE } from "./cli-release.ts";
 import { startSchedule } from "./schedule.ts";
 import { startPlatformStatus } from "./status.ts";
 import { footingVersion, versionInfo } from "./version.ts";
@@ -68,6 +71,23 @@ const easyAuth = {
 };
 if (config.identity.kind === "easyauth") for (const w of easyAuthWarnings(easyAuth)) console.warn(`warning: ${w}`);
 const info = versionInfo(footingVersion(), config.agent.client);
+// The CLI release (docs/deploy.md#the-cli-release): the Blob container the release uploads to, read with footing-id
+// (Storage Blob Data Reader), or a folder locally (FOOTING_CLI_DIR). Neither: the page says there is no release.
+const cliStore = cliStoreFromEnv(process.env, (account, container) =>
+  blobCliStore({
+    account,
+    container,
+    token: managedIdentityTokens(
+      {
+        secrets: envSecretStore(),
+        http: fetchHttpClient(),
+        clock: systemClock,
+        log: { debug() {}, info() {}, warn: console.warn, error: console.error },
+      },
+      { resource: STORAGE_RESOURCE, clientId: process.env.FOOTING_ID_CLIENT_ID || process.env.AZURE_CLIENT_ID || null },
+    ),
+  }),
+);
 const app = createApp({
   version: info,
   store,
@@ -78,6 +98,7 @@ const app = createApp({
   packs,
   teams: config.teams,
   runWebhook: await runWebhook(),
+  cli: cliStore,
 });
 
 const server = Bun.serve({
@@ -89,6 +110,7 @@ const server = Bun.serve({
     "/healthz": app.fetch,
     "/v1/version": app.fetch,
     "/hooks/*": app.fetch,
+    "/cli/download": app.fetch,
     "/*": web,
   },
   fetch: app.fetch,

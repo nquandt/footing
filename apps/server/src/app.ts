@@ -19,6 +19,7 @@ import type { TeamConfig } from "@footing/config";
 import type { CollectJobRecord, IdentityProvider, InventoryRow, Principal, Store } from "@footing/ports";
 import type { RulePack, Topic } from "@footing/rules";
 import { Hono } from "hono";
+import { type CliStore, type CliTickets, cliRoutes, cliTickets } from "./cli-release.ts";
 import { rollup } from "./rollups.ts";
 import { suggestionRoutes } from "./suggestions.ts";
 import { teamMatcher, teamsOf } from "./teams.ts";
@@ -211,6 +212,13 @@ export interface AppDeps {
    * the platform's other products give it. Default: version "dev", API 1, needs nothing.
    */
   version?: VersionInfo;
+  /**
+   * The CLI release store (cli-release.ts; docs/specs/api.md#the-cli-release): `GET /api/v1/cli*` and the ticket
+   * download `/cli/download`. Absent or null: this deployment serves no CLI.
+   */
+  cli?: CliStore | null;
+  /** The CLI download tickets. Default: a random key of this process. */
+  cliTickets?: CliTickets;
 }
 
 /** A run webhook body is `{ id, status, updatedAt }`: anything much larger is not one. */
@@ -538,6 +546,8 @@ export function createApp(deps: AppDeps) {
   });
 
   suggestionRoutes(app, { store: deps.store, now });
+  // After the /api/* sign-in: /api/v1/cli* needs a Footing role; /cli/download needs a ticket only.
+  cliRoutes(app, { store: deps.cli ?? null, tickets: deps.cliTickets ?? cliTickets(), now });
 
   app.notFound((c) => (c.req.path.startsWith("/api/") ? problem(404, "Not found") : c.text("Not found", 404)));
   // The client gets a request id, never the error: the message and stack go to the log under that id.

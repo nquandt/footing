@@ -9,6 +9,7 @@
  *   bun scripts/deploy.ts --profile <file> --tag v0.2.0  the image tag (default v<package.json version>-<commit>)
  *   bun scripts/deploy.ts --profile <file> --base-only   make or update the base resources only (once; Owner)
  *   bun scripts/deploy.ts --profile <file> --base-only --key-vault   also the Key Vault for the GitHub App key
+ *   FOOTING_CLI_UPLOADER_PRINCIPAL_ID=<object id> ... --base-only    the release uploader's role on the CLI container
  *   bun scripts/deploy.ts --profile <file> --dry-run     print the plan and run `az deployment group what-if`
  *   --footing-config <file>         the Footing config file (overrides the profile's "footingConfig")
  *   --azure-devops-identity <id>    the user-assigned identity that reads Azure DevOps (overrides the profile)
@@ -85,6 +86,12 @@ export const PROFILE_FIELDS = {
     required: false,
     what: "Agent Plane's base URL (https); it replaces agent.client.baseUrl of the Footing config",
   },
+  cliUploaderPrincipalId: {
+    list: false,
+    env: "FOOTING_CLI_UPLOADER_PRINCIPAL_ID",
+    required: false,
+    what: "--base-only: the object id of the deploy app's service principal, which uploads the CLI release",
+  },
 } as const satisfies Record<
   string,
   { list: boolean; env: string | null; required: "always" | "app" | false; what: string }
@@ -105,6 +112,8 @@ export interface Profile {
   githubAppInstallationId: string;
   azureDevOpsIdentityId: string;
   agentPlaneUrl: string;
+  /** The object id of the service principal that uploads the CLI release (base mode). */
+  cliUploaderPrincipalId: string;
 }
 
 export interface Options {
@@ -395,6 +404,14 @@ export function statusSettings(
   };
 }
 
+/** An object id (a GUID) or empty. */
+export function principalId(id: string): string {
+  if (id !== "" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error(`cliUploaderPrincipalId must be the object id (a GUID) of a service principal, not "${id}"`);
+  }
+  return id.toLowerCase();
+}
+
 /** The parameters of infra/main.bicep, as an ARM parameters file. */
 export function templateParameters(input: {
   profile: Profile;
@@ -433,6 +450,7 @@ export function templateParameters(input: {
     agentPlaneUrl: baseOnly ? "" : agentPlaneUrl(profile.agentPlaneUrl),
     platformStatusKey: baseOnly ? "" : (input.status?.key ?? ""),
     platformDashboardIds: baseOnly ? "" : (input.status?.ids ?? ""),
+    cliUploaderPrincipalId: baseOnly ? principalId(profile.cliUploaderPrincipalId) : "",
   };
   return Object.fromEntries(Object.entries(parameters).map(([name, value]) => [name, { value }]));
 }
@@ -596,6 +614,12 @@ async function main(argv: string[]): Promise<number> {
       console.log("deploy: base resources are ready");
       if (options.keyVault)
         console.log(`deploy: Key Vault ${names.keyVault}: import the GitHub App key (docs/deploy.md)`);
+      if (!profile.cliUploaderPrincipalId) {
+        console.log(
+          "deploy: no cliUploaderPrincipalId: the release workflow cannot upload the CLI until its deploy app has " +
+            "Storage Blob Data Contributor on the container cli (docs/deploy.md#the-cli-release)",
+        );
+      }
       return 0;
     }
     console.log(`deploy: https://${fqdn} (${tag})`);
