@@ -138,6 +138,7 @@ function topicSummary(t: Topic): TopicSummaryDto {
     riskAdopt: t.risk?.adopt?.text ?? null,
     riskNotAdopt: t.risk?.notAdopt?.text ?? null,
     remedy: t.remedy,
+    draftable: Boolean(t.proposalPaths?.length) && (t.remedy === "draft" || t.remedy === "draft-with-input"),
   };
 }
 

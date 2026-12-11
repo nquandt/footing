@@ -59,7 +59,7 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 | `GET /api/v1/teams` / `{id}` | teams, owned repos, contacts | viewer | 1 |
 | `GET /api/v1/rollups/company` | level distribution, health signals, trend | viewer | 2 |
 | `GET /api/v1/rollups/teams/{id}` | team rollup | viewer | 2 |
-| `GET /api/v1/rulepacks` / `{id}/{version}` | packs, checks, topics | viewer | 2 |
+| `GET /api/v1/rulepacks` / `{id}/{version}` | packs, checks, topics (each with `remedy` and `draftable`: Footing can draft it) | viewer | 2 |
 | `GET /api/v1/topics/{id}` | topic content (Learn step) | viewer | 3 |
 | `GET /api/v1/repos/{id}/suggestions` | opportunities | viewer | 3 |
 | `GET /api/v1/suggestions?state=&topic=&repo=` | opportunities across repos (the Improve lens) | viewer | 3 |

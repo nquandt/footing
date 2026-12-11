@@ -133,6 +133,8 @@ export const TopicSummaryDto = z.object({
   riskNotAdopt: z.string().nullable(),
   /** How much of the change an agent can make: draft | draft-with-input | guided | outside-repo. */
   remedy: z.string(),
+  /** Footing can draft the change (the topic lists `proposalPaths` and its remedy is draft or draft-with-input). */
+  draftable: z.boolean(),
 });
 export type TopicSummaryDto = z.infer<typeof TopicSummaryDto>;
 
