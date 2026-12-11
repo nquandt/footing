@@ -20,12 +20,12 @@ Plane's output tools.
 
 ## Identity
 
-For testing, the agent's environment identity is **footing-id** (client ID `16606612-91eb-4026-bd8b-098176f98601`),
+For testing, the agent's environment identity is **footing-id** (its client ID goes in `entraAgentId`),
 the same managed identity the Footing service uses to call Agent Plane: no more identities can be added to the ADO
-org (owner decision, 2026-12-09). It is a config value (`environments.<env>.entraAgentId` and the Sand identity it
+org (decided 2026-12-09). It is a config value (`environments.<env>.entraAgentId` and the Sand identity it
 maps to); a deployment can give the agent its own identity later (for example a team's shared identity) without changing
 Footing or the persona. That identity needs read access to every judged repository (GitHub and ADO) and to the
-rule-pack repository, and those orgs in Sand's repository list. Owner decision 2026-12-09 for other deployments: the
+rule-pack repository, and those orgs in Sand's repository list. Decided 2026-12-09 for other deployments: the
 judge runs as one shared identity (footing-id style), and Sand denies every sandbox Agent Plane's audience
 (`tokenAudienceDeny`), so a sandbox of that identity cannot start runs as the Footing service
 ([deploy](../../deploy.md#identities)).

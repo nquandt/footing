@@ -13,15 +13,14 @@ Each has one commit.
 | `footing-test-empty` | README only | None | None | None | |
 | `footing-test` (ADO only) | Empty: no commits, no default branch | None | None | None | made by ADO with the project |
 
-On GitHub they are in the account `nquandt` (private). To put three of them into Azure DevOps, run
+On GitHub they are private repositories of the owner's account. To put three of them into Azure DevOps, run
 [mirror-to-ado.sh](mirror-to-ado.sh) with your organization; it makes the project `footing-test` if it isn't there:
 
 ```bash
 ./scripts/test-repos/mirror-to-ado.sh <ado-organization>
 ```
 
-Done on 2026-12-08: organization `nquandt`, project
-[footing-test](https://dev.azure.com/nquandt/footing-test). Azure DevOps also made the empty repository
+Done on 2026-12-08: a project `footing-test` in the owner's organization. Azure DevOps also made the empty repository
 `footing-test` with the project. Keep it: a repository with no commits is a case Footing must handle.
 
 Results of `footing-core@0.1.0-draft.1` (2026-12-08, `footing assess <path>` on each clone):

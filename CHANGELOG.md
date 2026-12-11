@@ -5,6 +5,9 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Docs: no real IDs or work context in the docs: the proposed `footing` agent definition and its README use a
+  placeholder for footing-id's client ID; the test-repos README and the platform report no longer name the Azure
+  DevOps organization, its board or the platform's resource groups; dated "owner decision" notes read "decided".
 - `GET /v1/version` (no sign-in, like `/healthz`): `{ version, api, requires }`, the shape of the platform's other
   products. `version` is the image tag without the `v` (`0.4.0`; locally the version in `package.json`), `api` is 1,
   and `requires` is `{ agentplane: { version: ">=0.8.0", api: 1 } }` with an `http` agent client, else `{}`. Easy Auth

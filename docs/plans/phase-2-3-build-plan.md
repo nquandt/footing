@@ -51,7 +51,7 @@ own (ADR-0018 decision 3, D1), is **rejected (2026-12-09)**. The judge is a run 
   Webhooks are optional (`agent.judge.callback`, the server's `/hooks/agent-runs`); polling stays the default.
 - The `footing` agent identity needs read access to every judged repository (GitHub and Azure DevOps) and to
   `nquandt/footing`, and the Sand repository list must include those orgs. For testing it is `footing-id`, the
-  Footing service's identity (owner decision 2026-12-09: no more identities in the ADO org; a config value a
+  Footing service's identity (decided 2026-12-09: no more identities in the ADO org; a config value a
   deployment can split later) (SG below covers the pilot orgs; widen it to every judged org).
 
 The cost: a sandbox per pack and commit (minutes, not seconds) and a dependency on A1 to A4. Until Agent Plane has
