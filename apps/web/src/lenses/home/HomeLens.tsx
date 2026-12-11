@@ -2,9 +2,9 @@ import type { RepoListItem } from "@footing/api-contract";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMe, usePackInfo, useRepos, useTeams } from "../../api/client.ts";
+import { DraftsList } from "../../ui/DraftsList.tsx";
 import { pct } from "../../ui/format.ts";
 import { PinButton } from "../../ui/PinButton.tsx";
-import { loadProposals } from "../../ui/proposals.ts";
 import { RepoList } from "../../ui/RepoList.tsx";
 import { goalFor, nextStep } from "../../ui/repoStatus.ts";
 import { ErrorNote, Loading, NoData } from "../../ui/states.tsx";
@@ -62,7 +62,7 @@ export function HomeLens() {
         <TeamProgress key={t.id} team={t} all={active} checks={checks} />
       ))}
 
-      <InProgress />
+      <DraftsList />
 
       {hasAnything ? (
         <div className="card">
@@ -296,28 +296,6 @@ function TeamsOverview({
           : add a CODEOWNERS default owner or a team pattern so someone sees them.
         </p>
       )}
-    </div>
-  );
-}
-
-/** Changes you proposed through Footing that haven't merged yet (prototype: kept in this browser). */
-function InProgress() {
-  const items = loadProposals();
-  const { topics } = usePackInfo();
-  if (items.length === 0) return null;
-  return (
-    <div className="card">
-      <h2>In progress</h2>
-      <ul className="plain">
-        {items.map((p) => (
-          <li key={`${p.repoId}:${p.topic}`}>
-            <Link to="/repos/$repoId/draft/$topic" params={{ repoId: p.repoId, topic: p.topic }}>
-              {p.repoName}: {topics.get(p.topic)?.title ?? p.topic}
-            </Link>{" "}
-            <span className="muted small">· pull request #{p.prNumber} open, waiting for review</span>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

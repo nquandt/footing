@@ -1,11 +1,12 @@
 import type { CheckDetailDto, RepoDetail } from "@footing/api-contract";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useMe, usePackInfo, useRepo, useTeams } from "../../api/client.ts";
+import { useMe, usePackInfo, useRepo, useSuggestions, useTeams } from "../../api/client.ts";
+import { DraftAction } from "../../ui/DraftAction.tsx";
+import { DraftsList } from "../../ui/DraftsList.tsx";
 import { fmtAgo, fmtBytes, fmtDate, fmtDateTime, fmtMs, fmtValue } from "../../ui/format.ts";
 import { LevelBadge } from "../../ui/Level.tsx";
 import { PinButton } from "../../ui/PinButton.tsx";
-import { loadProposals } from "../../ui/proposals.ts";
 import { goalFor, humanReason, nextStep } from "../../ui/repoStatus.ts";
 import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { StatusChip } from "../../ui/StatusChip.tsx";
@@ -21,6 +22,7 @@ const route = getRouteApi("/repos/$repoId");
 export function RepoView() {
   const { repoId } = route.useParams();
   const repo = useRepo(repoId);
+  const suggestions = useSuggestions({ state: "open", repo: repoId });
   const teams = useTeams();
   const me = useMe();
   const { topics, levelNames, checks: defs, checkTitles } = usePackInfo();
@@ -88,8 +90,6 @@ export function RepoView() {
                   reason={humanReason(r.checks.find((c) => c.checkId === step.check?.id)?.reason ?? "", checkTitles)}
                   why={step.check.topic ? topics.get(step.check.topic)?.why : undefined}
                   topic={step.check.topic}
-                  remedy={step.check.topic ? topics.get(step.check.topic)?.remedy : undefined}
-                  repoId={r.id}
                   effort={step.check.topic ? topics.get(step.check.topic)?.effort : null}
                 />
               )}
@@ -153,6 +153,37 @@ export function RepoView() {
         />
       </div>
 
+      <div className="card">
+        <h2>Open opportunities</h2>
+        {suggestions.isPending && <Loading what="opportunities" />}
+        {suggestions.isError && <ErrorNote error={suggestions.error} />}
+        {!suggestions.isPending && !suggestions.isError && suggestions.data.items.length === 0 && (
+          <p className="muted">No open opportunities for this repo.</p>
+        )}
+        {!suggestions.isPending && !suggestions.isError && suggestions.data.items.length > 0 && (
+          <ul className="repo-opportunities">
+            {suggestions.data.items.map((suggestion) => {
+              const topic = topics.get(suggestion.topicId);
+              return (
+                <li key={suggestion.id}>
+                  <span>
+                    <Link to="/improve" search={{ topic: suggestion.topicId }}>
+                      {topic?.title ?? suggestion.topicId}
+                    </Link>
+                  </span>
+                  {topic?.draftable ? (
+                    <DraftAction repoId={r.id} topicId={topic.id} topicTitle={topic.title} remedy={topic.remedy} />
+                  ) : (
+                    <span className="muted small">Use the practice steps in Improve.</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <DraftsList repoId={r.id} />
+
       {levelsSeen.size > 1 && (
         <div className="card">
           <h2>Level over time</h2>
@@ -177,19 +208,14 @@ function NextStepBox({
   reason,
   why,
   topic,
-  remedy,
-  repoId,
   effort,
 }: {
   title: string;
   reason: string;
   why: string | undefined;
   topic: string | null;
-  remedy: string | undefined;
-  repoId: string;
   effort: string | null | undefined;
 }) {
-  const open = topic ? loadProposals().find((p) => p.repoId === repoId && p.topic === topic) : undefined;
   return (
     <div className="next-step">
       <strong>Next: {title}</strong>
@@ -201,19 +227,6 @@ function NextStepBox({
       )}
       {topic && (
         <p className="small row-actions" style={{ margin: 0 }}>
-          {open ? (
-            <Link className="button-link" to="/repos/$repoId/draft/$topic" params={{ repoId, topic }}>
-              Pull request open: #{open.prNumber}
-            </Link>
-          ) : (
-            <Link className="button-link primary" to="/repos/$repoId/draft/$topic" params={{ repoId, topic }}>
-              {remedy === "outside-repo"
-                ? "See the steps"
-                : remedy === "guided"
-                  ? "Start a draft"
-                  : "Draft this change"}
-            </Link>
-          )}
           <Link to="/improve" search={{ topic }}>
             How to do it
           </Link>

@@ -77,7 +77,7 @@ export function ownerLine(
 ): string {
   if (owner.mode === "service") return "Runs as the Footing agent";
   if (owner.mode === "on-behalf-of") {
-    if (!owner.subject) return "Runs as the person who starts it";
+    if (!owner.subject) return `Runs as ${owner.mode}`;
     if (owner.subject === me) return "Runs as you";
     return `Runs as ${known && known.userId === owner.subject ? known.name : owner.subject}`;
   }

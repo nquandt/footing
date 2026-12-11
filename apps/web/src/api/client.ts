@@ -39,7 +39,11 @@ export class ApiError extends Error {
 }
 
 /** What a failed response says, in words for a person: the problem's detail, else its title, else the status. */
-export function problemMessage(status: number, statusText: string, body: unknown): { message: string; code: string | null } {
+export function problemMessage(
+  status: number,
+  statusText: string,
+  body: unknown,
+): { message: string; code: string | null } {
   const p = (body && typeof body === "object" ? body : {}) as { title?: unknown; detail?: unknown; code?: unknown };
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
   const fallback =
