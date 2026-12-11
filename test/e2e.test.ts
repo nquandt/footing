@@ -90,7 +90,7 @@ describe("footing CLI end to end (local connector)", () => {
 
       const snapshot = await store.tx((u) => u.snapshots.latestForRepo(byKey[key("healthy")]?.repo.id as string));
       expect(snapshot?.collectorVersions).toMatchObject({ "connector:local": "0.1.0", "analyzer:files": "0.3.0" });
-      expect(await store.tx((u) => u.rulepacks.active("footing-core"))).toMatchObject({ version: "0.3.0-draft.1" });
+      expect(await store.tx((u) => u.rulepacks.active("footing-core"))).toMatchObject({ version: "0.3.0-draft.2" });
     } finally {
       store.close();
     }

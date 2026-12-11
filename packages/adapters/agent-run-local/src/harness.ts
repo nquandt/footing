@@ -43,7 +43,12 @@ export interface HarnessTurnResult {
 }
 
 export interface AgentHarness {
-  /** e.g. `copilot-cli`. */
+  /** e.g. `copilot-cli`, `copilot-docker`. */
   name: string;
   turn(t: HarnessTurn): Promise<HarnessTurnResult>;
+  /**
+   * The run is over (whatever the end): release what the session holds (the `docker` harness removes its container).
+   * Called once per session that had a turn, before the workspace is cleaned up.
+   */
+  close?(sessionId: string): Promise<void>;
 }

@@ -6,7 +6,7 @@ Footing commits it on a new branch.
 
 ## Input
 
-- `rulePackId`: `<pack id>@<version>`, e.g. `footing-core@0.3.0-draft.1`.
+- `rulePackId`: `<pack id>@<version>`, e.g. `footing-core@0.3.0-draft.2`.
 - `rulePackRepo`, `rulePackRef`: where the rule pack is, as for the reader persona. Absent `rulePackRef`:
   `rulepacks/<pack id>/v<version>`.
 - `topic`: the practice to apply, `topics/<topic>.md` in the pack.
@@ -30,7 +30,10 @@ Footing commits it on a new branch.
    only files the topic is about (for example `AGENTS.md` for `agents-md`, `CODEOWNERS` for `codeowners`); do not
    reformat, rename or "fix" anything else.
 6. After each file, set `files` to every file you created, changed or deleted so far, with the reason. Only the
-   files in `files` become the change: leave out any scratch file, and do not make one.
+   files in `files` become the change: leave out any scratch file, and do not make one. If the run says your copy
+   is read-only, do not try to edit it: give each file's complete new text in `content` (UTF-8, ending with a new
+   line) and Footing writes it. Footing commits only the paths the topic allows (`proposalPaths` in its front
+   matter); a topic without them has no proposal.
 7. Set `title` (imperative, at most 120 characters, e.g. "Add AGENTS.md with build and test commands") and
    `explanation` (what changed and why, for a reviewer; Markdown; mention anything you were unsure of).
 

@@ -3,6 +3,7 @@ id: agents-md
 title: AGENTS.md
 kind: local
 skill: agents-md-author
+proposalPaths: [AGENTS.md]
 risk:
   adopt: { level: low, text: "A Markdown file. No runtime effect. Can mislead agents if it goes stale." }
   notAdopt: { level: medium, text: "Agents guess build/test commands and conventions; more failed runs, more review churn." }

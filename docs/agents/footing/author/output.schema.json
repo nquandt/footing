@@ -18,14 +18,19 @@
     "files": {
       "type": "array",
       "maxItems": 50,
-      "description": "Every file you created, changed or deleted, with the reason. Set it again after each change.",
+      "description": "Every file you created, changed or deleted, with the reason (and its new text when your copy is read-only). Set it again after each change.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["path", "reason"],
         "properties": {
           "path": { "type": "string", "minLength": 1, "maxLength": 300, "description": "Repo-relative path." },
-          "reason": { "type": "string", "minLength": 1, "maxLength": 1000 }
+          "reason": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "content": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "The file's complete new text (UTF-8, ending with a new line), when the run says your copy is read-only."
+          }
         }
       }
     },

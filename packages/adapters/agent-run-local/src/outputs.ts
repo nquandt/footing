@@ -1,4 +1,4 @@
-import { type JsonSchema, validateJson } from "@footing/agent-run-contract";
+import { type JsonSchema, validateJson } from "@footing/agent-run-contract/json-schema";
 
 // The output tools of a local run: the same as Agent Plane's (nquandt/agentplane `src/runs/tools.ts`, platform ADR 0013
 // amendment 6). One setter per top-level field of the persona's output schema (`set_<field>`) and `get_outputs`. A

@@ -4,7 +4,7 @@ apiVersion: footing.dev/v1
 kind: RulePack
 metadata:
   id: footing-core
-  version: 0.3.0-draft.1
+  version: 0.3.0-draft.2
   title: Footing core practices
   owners: ["@rulepack-owners"]
 engine: ">=0.3.0 <0.4.0"

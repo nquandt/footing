@@ -16,7 +16,8 @@
       "!**/*.md",
       "!**/openapi.json",
       "!apps/server/src/vendor",
-      "!apps/cli/src/local/assets.generated.ts"
+      "!apps/cli/src/local/assets.generated.ts",
+      "!packages/adapters/agent-run-local/src/run-tools.generated.ts"
     ]
   },
   "formatter": {

@@ -83,6 +83,26 @@ export const TopicFrontmatter = z.object({
    * guided: a first step plus a checklist a person finishes; outside-repo: a setting or a process, no PR.
    */
   remedy: z.enum(["draft", "draft-with-input", "guided", "outside-repo"]).default("draft"),
+  /**
+   * The exact repository-relative files a proposal for this topic may create or replace (ADR-0022 amendment 1). A
+   * proposal commits only these; a topic without the list has no proposal. No `.`, `..` or `.git` part, `/`
+   * separators, no two entries that differ only in case.
+   */
+  proposalPaths: z
+    .array(
+      z
+        .string()
+        .max(300)
+        .regex(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/, "a repository-relative path with / separators")
+        .refine(
+          (p) => p.split("/").every((part) => ![".", "..", ".git"].includes(part.toLowerCase())),
+          "no ., .. or .git part",
+        ),
+    )
+    .min(1)
+    .max(20)
+    .refine((ps) => new Set(ps.map((p) => p.toLowerCase())).size === ps.length, "paths differ in more than case")
+    .optional(),
 });
 export type Topic = z.infer<typeof TopicFrontmatter> & { body: string; path: string };
 

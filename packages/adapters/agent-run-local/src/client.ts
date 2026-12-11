@@ -61,6 +61,11 @@ export interface LocalAgentRunClientOptions {
   model?: string;
   /** Keep the run directories after the end (debugging). */
   keep?: boolean;
+  /**
+   * Runs that stage and run at once (default 3): each is a git worktree and a Copilot process or container. More wait
+   * as `queued` for a slot; a run cancelled while it waits never starts.
+   */
+  maxConcurrent?: number;
   newRunId?: () => string;
   newSessionId?: () => string;
 }
@@ -72,6 +77,10 @@ export interface LocalAgentRunClient extends AgentRunClient {
   runs(): AgentRun[];
   /** The turns' usage of a run, as the harness reported it. */
   usage(runId: string): HarnessUsage[];
+  /** Calls `fn` after every change of any run (progress). Returns the unsubscribe. */
+  onChange(fn: (runs: AgentRun[]) => void): () => void;
+  /** Cancels every run not yet terminal and resolves when all of them are terminal (their workspaces cleaned up). */
+  cancelAll(): Promise<void>;
 }
 
 const RETENTION_MS = 7 * 24 * 3600_000;
@@ -82,6 +91,9 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
   const aborts = new Map<string, AbortController>();
   const byKey = new Map<string, { body: string; runId: string }>();
   let waiters: Array<() => void> = [];
+  const listeners = new Set<(runs: AgentRun[]) => void>();
+  const done = new Map<string, Promise<void>>();
+  const slot = semaphore(Math.max(1, opts.maxConcurrent ?? 3));
   let version = 0;
   let seen = -1;
   const newRunId = opts.newRunId ?? (() => `run_local_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`);
@@ -93,6 +105,10 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
     const w = waiters;
     waiters = [];
     for (const f of w) f();
+    if (listeners.size > 0) {
+      const all = [...runs.values()];
+      for (const f of listeners) f(all);
+    }
   };
   const update = (id: string, patch: Partial<AgentRun>) => {
     const run = runs.get(id);
@@ -145,15 +161,17 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
       status: "failed",
       error: { code: "internal", message: "the run ended without a result", retryable: false },
     };
+    let sessionId: string | null = null;
     try {
       const run = runs.get(runId) as AgentRun;
+      if (abort.signal.aborted) throw new Cancelled();
       staged = await opts.runner.stage({ run, agent, persona, dir });
       update(runId, { status: "running", startedAt: now() });
       const instructions = buildRunInstructions(agent, persona, staged.notes, {
         shell: persona.tools.shell,
         web: false,
       });
-      const sessionId = newSessionId();
+      sessionId = newSessionId();
       const deadline = Date.parse(run.deadlineAt);
       const turns = 1 + persona.limits.hints;
       let last = { ok: true, text: "", error: undefined as string | undefined, timedOut: false };
@@ -168,7 +186,7 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
         const prompt = turn === 0 ? `${instructions}\n---\n\n${runPrompt(run.input)}` : hintPrompt(state);
         opts.log.info("local run turn", { run: runId, turn, harness: opts.harness.name });
         const r = await opts.harness.turn({
-          sessionId,
+          sessionId: sessionId as string,
           turn,
           prompt,
           cwd: staged.cwd,
@@ -226,12 +244,21 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
         };
       }
     } catch (err) {
-      terminal = {
-        status: "failed",
-        error: { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false },
-      };
+      terminal =
+        err instanceof Cancelled || abort.signal.aborted
+          ? { status: "cancelled", error: { code: "cancelled", message: "cancelled", retryable: false } }
+          : {
+              status: "failed",
+              error: { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false },
+            };
     } finally {
-      // The workspace is cleaned up before the run turns terminal: a caller that sees the end may reuse the repository.
+      // The session's resources (a container) and the workspace are released before the run turns terminal: a caller
+      // that sees the end may reuse the repository, and a cancelled run leaves no process behind.
+      if (sessionId && opts.harness.close) {
+        await opts.harness
+          .close(sessionId)
+          .catch((err) => opts.log.warn("local run close", { run: runId, error: String(err) }));
+      }
       await staged?.cleanup?.().catch((err) => opts.log.warn("local run cleanup", { run: runId, error: String(err) }));
       if (!opts.keep) rmSync(base, { recursive: true, force: true });
       aborts.delete(runId);
@@ -318,7 +345,10 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
       byKey.set(idempotencyKey, { body, runId: id });
       const abort = new AbortController();
       aborts.set(id, abort);
-      void execute(id, agent, persona, abort);
+      done.set(
+        id,
+        slot(() => execute(id, agent, persona, abort)).catch(() => undefined),
+      );
       return answer(run);
     },
     async get(runId) {
@@ -353,6 +383,33 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
     },
     runs: () => [...runs.values()],
     usage: (runId) => usage.get(runId) ?? [],
+    onChange(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    async cancelAll() {
+      for (const a of aborts.values()) a.abort();
+      await Promise.all(done.values());
+    },
+  };
+}
+
+class Cancelled extends Error {}
+
+/** At most `max` calls of `fn` in flight; the others wait in order. */
+function semaphore(max: number) {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active < max) active++;
+    else await new Promise<void>((ready) => waiting.push(ready));
+    try {
+      return await fn();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
   };
 }
 
