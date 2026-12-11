@@ -1,6 +1,6 @@
 # ADR-0017: A pi-based agent host implements the Agent Run API for the POC
 
-- Status: Proposed
+- Status: Superseded (2026-12-11) by [ADR-0018's 2026-12-11 amendment](0018-run-definition-and-owner-judge-direct-call.md#amendment-2026-12-11-an-engineers-draft-is-the-engineers-work): drafts run on Agent Plane on behalf of the engineer; no pi host
 - Date: 2026-12-08 (revised 2026-12-08 by [ADR-0018](0018-run-definition-and-owner-judge-direct-call.md): provider by owner, Git policy per definition, on-behalf-of via host-held Copilot logins, Judge not served; 2026-12-09: Judge is an Agent Plane run, see ADR-0018's amendment)
 
 ## Context

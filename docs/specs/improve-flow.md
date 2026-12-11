@@ -10,16 +10,11 @@ opportunities", never "your repo is behind".
 - The repo's team has turned on the improve flow (policy `features.improve: true`), or the engineer
   starts it explicitly on a repo they contribute to. Viewing suggestions never requires opt-in;
   *proposing* does.
-- **Apply** requires the contributor app (GitHub) or contributor access (ADO) on the repo, and, in user
-  mode, the engineer's own write permission
-  ([ADR-0013](../adr/0013-change-request-identity-user-and-service.md)). Without them, the flow ends at
-  "authorize", "download patch", "run locally" or "ask a teammate with access".
-- **Propose on behalf of the engineer** (`agent.propose.owner: on-behalf-of`, the default) requires the
-  engineer's GitHub Copilot login linked to the agent host once (device code, `POST
-  /api/v1/me/model-login`). Without it the run fails with `login_required` and the lens offers **link
-  Copilot**, **run locally** or **ask a teammate**; there is no silent fallback to a service-owned run
-  ([ADR-0018](../adr/0018-run-definition-and-owner-judge-direct-call.md)). Whether a deployment may
-  use Copilot this way depends on its Copilot license terms ([open question 13](../open-questions.md)).
+- **Draft and Apply are the engineer's work** ([ADR-0018 amendment](../adr/0018-run-definition-and-owner-judge-direct-call.md#amendment-2026-12-11-an-engineers-draft-is-the-engineers-work)): on-behalf-of Agent Plane runs in the
+  engineer's Sand context. The engineer signs in to Sand once (`sand login github-copilot`, `sand login github`),
+  connects GitHub in Switchboard, and grants Agent Plane to act for them. Footing has no login flow of its own.
+  Without these the run fails and the page says which one is missing, with **Download patch** and **Run locally**
+  as the way on. There is no silent fallback to a service-owned run.
 
 ## Steps
 
@@ -28,35 +23,30 @@ sequenceDiagram
   actor E as Engineer
   participant W as Web (improve lens)
   participant S as Server
-  participant A as Agent Run API
-  participant P as Platform (GitHub/ADO)
-  E->>W: open repo → Opportunities
-  W->>S: GET /repos/{id}/suggestions
-  E->>W: select topics, read Learn pages
-  opt no linked Copilot login (on-behalf-of)
-    W->>S: POST /me/model-login {provider: github-copilot}
-    S->>A: POST /v1/logins {subject, provider} (host-specific)
-    S-->>W: userCode, verificationUri
-    E->>P: enter device code, approve
-    W->>S: GET /me/model-login → linked
-  end
-  W->>S: POST /repos/{id}/proposals {suggestionIds, instructions?}
-  S->>A: POST /v1/runs (repo-author, footing-proposer skill, identity on-behalf-of + subject, read-only repo connection)
-  A->>P: shallow clone (host's read-only credential)
-  A->>A: sandbox: pi + topic skill (engineer's Copilot) → output + patch artifact
+  participant A as Agent Plane (agent footing)
+  participant X as Sand (engineer's session)
+  participant P as GitHub
+  E->>W: open repo → Opportunities → Draft (notes for draft-with-input)
+  W->>S: POST /repos/{id}/proposals {topicId, notes?}
+  S->>A: POST /v1/runs (persona author, identity on-behalf-of + subject)
+  A->>X: session as the engineer: clone (engineer's Git login, read), engineer's inference
+  X-->>A: output {title, explanation, files[{path, reason, content}], stillToDo}
   loop until terminal
     S->>A: GET /v1/runs/{id}
   end
-  S->>A: GET /v1/runs/{id}/artifacts/patch
-  S->>S: validate patch (paths, size, applies to base) → proposal ready
-  W->>S: GET /proposals/{id} (SSE progress)
-  E->>W: review file by file, edit, reject files
-  W->>S: PUT /proposals/{id}/files/{path}
-  E->>W: Apply
-  W->>S: POST /proposals/{id}/apply
-  S->>P: branch + commit (engineer as author and committer, Generated-by trailer) + PR as the engineer (user mode)
-  P-->>S: webhook: PR merged / closed
-  S->>S: suggestion → done / declined
+  S->>P: content.read base tree + files at ref (Footing's connector)
+  S->>S: checkProposal → ready / invalid
+  E->>W: review status, diff, explanation, still to do, validation
+  E->>W: Open draft PR
+  W->>S: POST /proposals/{id}:apply
+  S->>A: POST /v1/runs (persona publish, identity on-behalf-of + subject)
+  A->>X: write approved files, commit with Generated-by trailer
+  X->>P: push agent/footing/<topic>/<id> (engineer's Git login), draft PR as the engineer
+  S->>P: read pushed tree → checkPushedTree
+  loop PR tracking (poll)
+    S->>P: pull request state
+  end
+  S->>S: suggestion → done (merged) / declined (closed)
 ```
 
 1. **See opportunities.** Open suggestions for the repo, grouped by topic, each with a one-line reason
@@ -71,14 +61,12 @@ sequenceDiagram
    proposal. Reject a file → removed from the patch. "Regenerate with instructions" re-runs the
    skill with the engineer's notes. Edits are saved server-side as a new patch revision; the original
    generation is kept for audit.
-5. **Apply.** Confirms target branch and PR title, and shows who the PR will be from: the engineer
-   (user mode, default) or Footing (service mode, only if the team's policy allows it). If the engineer
-   hasn't authorized the GitHub contributor app yet, this step asks once. Server checks the base hasn't
-   moved in a way that breaks the patch, creates the branch `footing/<topic>/<proposal-short-id>`,
-   commits with the engineer as author and committer and the trailer
-   `Generated-by: footing-proposer@<version>` in the commit message, and opens the PR. The engineer
-   becomes the suggestion's **assignee**: the owner of this improvement until the PR is merged or
-   closed.
+5. **Apply.** Shows the branch, the PR title and who the PR is from: the engineer, as a **draft PR**. The server
+   checks the approved files are unchanged at the default branch's head, then an apply run (persona `publish`, as the
+   engineer) commits exactly the approved files on `<branchPrefix><topic>/<proposal-short-id>` (`agent.propose.branchPrefix`, `agent/footing/` on Agent Plane: its session policy lets the agent push only there) with the trailer
+   `Generated-by: footing-proposer@<version>`, pushes through Sand and opens the draft PR. Footing checks the pushed
+   tree against the approved files. The engineer becomes the suggestion's **assignee**: the owner of this improvement
+   until the PR is merged or closed. A person reviews the PR and marks it ready; Footing never merges.
 
 ## PR template
 

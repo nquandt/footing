@@ -148,45 +148,52 @@ it polls after `fallbackPollSeconds` (300) anyway, so a lost delivery costs time
 
 ### Propose (`footing-proposer`)
 
+A proposal is two runs of the agent `footing` ([ADR-0018 amendment](../adr/0018-run-definition-and-owner-judge-direct-call.md#amendment-2026-12-11-an-engineers-draft-is-the-engineers-work)). Both carry the same owner, from
+`config.agent.propose.owner`: `on-behalf-of` (default) → `{ mode: "on-behalf-of", subject: <engineer's Entra object
+id> }`; `service` → `{ mode: "service" }`. A team agent's mode comes later and fits the same field and the same
+`agent_runs` columns.
+
+**Draft** (persona `config.agent.propose.persona`, default `author`; Git `read`, no pull request):
+
 | Request part | Value |
 | --- | --- |
-| `agent` | `config.agent.agents.propose` (default `repo-author`) |
-| `prompt` | Template: apply the topic using the author skill; context in `inputs/`; engineer's notes appended verbatim and marked as such. |
-| `skills` | Topic's author skill (e.g. `agents-md-author`), inline |
-| `workspace.repositories` | `[{ connection: "repo", path: "repo", depth: 1 }]` |
-| `workspace.files` | `inputs/topic.md`, `inputs/facts.json`, `inputs/judgment.json` (if any), `inputs/ownership.json` (CODEOWNERS topic) |
-| `workspace.writablePaths` | Topic's allowed paths, prefixed `repo/` |
-| `connections` | `[{ name: "repo", kind: "git", target: <repo clone URL>, ref: <default-branch head SHA>, access: "read" }]` |
-| `output.schema` | `{ explanation, perFile: Record<path, reason> }` |
-| `output.artifacts` | `[{ name: "patch", kind: "git-diff", path: "repo" }]` |
-| `identity` | From `config.agent.propose.owner`: `on-behalf-of` (default) → `{ mode: "on-behalf-of", subject: <engineer's Entra object id> }`; `service` → `{ mode: "service" }` |
-| `metadata` | `purpose=propose`, `definition=footing-proposer@<skill version>`, `correlationId`, `repo`, `topic`, `proposalId`, `requestedBy` (internal user id) |
+| `input` | `{ rulePackId, rulePackRepo?, rulePackRef?, topic, repoUrl, branch?, ref, checks, suggestions, notes? }`: `ref` is the default branch's head commit; `notes` are the engineer's, marked as such in the prompt |
+| `output.schema` | `{ title, explanation, files: [{ path, reason, content }], stillToDo? }` |
+| `metadata` | `purpose=propose`, `definition=footing-proposer@<version>`, `correlationId`, `repo`, `topic`, `proposalId`, `requestedBy` |
 
-On `on-behalf-of`, the model runs with the engineer's GitHub Copilot login held by the host; the clone
-always uses the host's read-only PAT, never the engineer's credentials. If the engineer hasn't linked a
-login, the host answers `403 login_required` (not retryable): the improve lens asks the engineer to
-**link Copilot**, **run locally** or **ask a teammate**. There is no silent fallback to `service`.
+After `succeeded` the server reads the base tree and each file at `ref` through the connector's `content.read` and
+runs `checkProposal` (`@footing/rules`, the same checks as `footing propose`): files outside the topic's
+`proposalPaths` or without content are left out; each kept file must be a regular UTF-8 text file under 64 KiB with no
+control characters, no secret-shaped text and a final new line; CODEOWNERS owners must come from the engineer's notes
+or the current file; at most 20 files and 200 KiB. Footing computes the diff itself. A proposal with problems is
+`invalid` and shows them; nothing from it can be applied.
 
-After `succeeded`: download `patch`, verify its sha256, then **validate independently of the agent
-platform**: every path is in the topic's allowed paths, file count and size are within limits, no
-binary files or mode changes, and the patch applies cleanly to `baseSha`. The server checks that by
-fetching the touched files through the connector's `content.read` and applying the patch in memory.
-Then store it as proposal revision 1.
+**Apply** (persona `config.agent.propose.publishPersona`, default `publish`; Git `push-branch` with prefix `footing/`,
+pull requests `draft`):
 
-Footing asks for `read` access only. The agent never commits. The server commits with the engineer as
-author and committer and the trailer `Generated-by: footing-proposer@<version>`, pushes a new branch
-`footing/<topic>/<short-id>` with the engineer's token, and opens the PR; for automation it uses
-Footing's service identity ([ADR-0013](../adr/0013-change-request-identity-user-and-service.md)).
+| Request part | Value |
+| --- | --- |
+| `input` | `{ repoUrl, base, branch: "<branchPrefix><topic>/<short-id>", title, body, trailer: "Generated-by: footing-proposer@<version>", files: [{ path, content }] }` |
+| `output.schema` | `{ branch, commit, pullRequest: { url, number } }` |
+
+Before the run the server checks that the approved files are unchanged at the default branch's head (else the
+proposal is `stale`: draft again). After it, the server reads the pushed commit's tree and runs `checkPushedTree`:
+the commit must change exactly the approved files, with the approved text. Otherwise the proposal is `mismatch` and
+the page says to close the PR. The suggestion moves to `pr_open` with the engineer as assignee; PR tracking moves it
+to `done` (merged) or `declined` (closed).
+
+Footing never pushes, commits or opens a PR itself, holds no person's token and has no login flow: the engineer signs
+in to Sand once (Copilot and GitHub) and connects GitHub in Switchboard.
 
 ## Orchestration in the server
 
 Propose runs are long-running external calls, so the **server** owns them; the runner isn't involved
 ([ADR-0008](../adr/0008-stateless-runners-in-container-apps-jobs.md)).
 
-- Table `agent_runs` (Propose only): `id` (also the idempotency key), `purpose` (`propose`), `subjectRef`
-  (proposal), `client` (`agent-host`), `identity` (`mode` `on-behalf-of` \| `service`, `subject?` Entra
-  object id), `definition` (`footing-proposer@<version>`), `externalRunId`, `status`, `submittedAt`,
-  `nextPollAt`, `pollCount`, `requestDigest`, `resultRef`, `usage?`, `error`.
+- Table `agent_runs` (Propose only): `id` (also the idempotency key), `purpose` (`draft` \| `apply`), `proposal_id`,
+  `owner_mode` (`on-behalf-of` \| `service`; a team agent later), `owner_subject?`, `agent`, `persona`, `definition`
+  (`footing-proposer@<version>`), `external_run_id`, `status`, `submitted_at`, `next_poll_at`, `poll_count`,
+  `deadline_at`, `output?`, `error_code?`, `error_message?`.
 - **Judge runs:** on a cache miss the pack's run takes a slot in a bounded pool (`agent.concurrency.judge`,
   default 10), counts against the **daily run cap** (`agent.judge.dailyRunCap`, default 500 runs per UTC day, from
   `usage_records`; runs in flight count too), is submitted with a fresh idempotency key and waited for with
@@ -206,8 +213,9 @@ Propose runs are long-running external calls, so the **server** owns them; the r
 - **Why a run count, not dollars:** GitHub Copilot inference has no per-call USD price, so a USD budget cannot be
   computed. A run count bounds the load on Agent Plane, Sand and Copilot directly. Usage (tokens, model, cost) is
   still recorded when a run reports it.
-- **Submit (Propose):** when an engineer starts a proposal. Concurrency cap `agent.concurrency.propose`
-  (5); the per-repo proposal limit (10 per day); the daily budget for service-owned runs.
+- **Submit (Propose):** when an engineer starts a proposal or applies one. Runs in flight are capped by
+  `agent.concurrency.propose` (5; more wait as `queued`); drafts per repo per UTC day by
+  `agent.propose.perRepoDailyLimit` (10). A proposal not applied expires after `agent.propose.expireDays` (14).
 - **Poll loop (Propose):** every 2 s the server picks runs with `nextPollAt <= now`, calls `get`, and sets
   `nextPollAt` from `Retry-After` (fallback: back off ×1.5 from 2 s, cap 30 s). Footing doesn't use the
   contract's `?wait=` long poll. Local give-up at the run timeout + 120 s: cancel, mark `timeout`.
@@ -224,9 +232,8 @@ Propose runs are long-running external calls, so the **server** owns them; the r
 ## Model and provider choice
 
 Agent Plane picks the model: the agent `footing` runs on GitHub Copilot inference through Sand; Footing has no model
-resource of its own (the Azure OpenAI account of the earlier plan was rejected on 2026-12-09). On-behalf-of Propose
-uses the engineer's GitHub Copilot via the login the host holds, pending GitHub admin sign-off on licensing
-([open question 13](../open-questions.md)). Footing does not know the model before a run, so the judge's cache key
+resource of its own (the Azure OpenAI account of the earlier plan was rejected on 2026-12-09). An on-behalf-of Draft
+runs in the engineer's Sand context with the engineer's own inference; Footing never selects the model provider. Footing does not know the model before a run, so the judge's cache key
 holds the agent and persona, not the model. A change of the persona's model for `judge` requires calibration to pass
 first ([rule packs](rule-packs.md#calibration)).
 

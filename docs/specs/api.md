@@ -53,10 +53,6 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 | Method & path | Purpose | Role | Phase |
 | --- | --- | --- | --- |
 | `GET /api/v1/me` | identity, roles, teams, linked platform authorizations | viewer | 1 |
-| `GET /api/v1/me/connections/github:authorize` · `GET …/github/callback` · `DELETE …/github` | link / unlink the engineer's GitHub authorization for the contributor app (user mode) | contributor | 3 |
-| `POST /api/v1/me/model-login` `{ provider: "github-copilot" }` | start linking the engineer's GitHub Copilot login for on-behalf-of Propose (device code); proxied to the agent host's `POST /v1/logins`. Returns `{ loginId, userCode, verificationUri, expiresAt }` | contributor | 3 |
-| `GET /api/v1/me/model-login` | `{ provider, status: none \| pending \| linked, linkedAt? }` | contributor | 3 |
-| `DELETE /api/v1/me/model-login` | unlink the engineer's Copilot login on the agent host | contributor | 3 |
 | `GET /api/v1/repos` | inventory; filters: `connection`, `namespace`, `team`, `owner_confidence`, `archetype`, `tech`, `archived`, `level`, `q` | viewer | 1 |
 | `GET /api/v1/repos/{id}` | repo detail: facts summary, ownership claims, latest assessment | viewer | 1 |
 | `GET /api/v1/repos/{id}/assessments` | history | viewer | 2 |
@@ -68,12 +64,13 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 | `GET /api/v1/repos/{id}/suggestions` | opportunities | viewer | 3 |
 | `GET /api/v1/suggestions?state=&topic=&repo=` | opportunities across repos (the Improve lens) | viewer | 3 |
 | `POST /api/v1/suggestions/{id}:snooze` · `:wont-adopt` · `:reopen` · `:assign` · `:unassign` | suggestion state; assignee = the person owning the improvement | contributor | 3 |
-| `POST /api/v1/repos/{id}/proposals` | start a proposal | contributor | 3 |
-| `GET /api/v1/proposals/{id}` (+ `/events` SSE) | status, patch, explanation | contributor | 3 |
-| `PUT /api/v1/proposals/{id}/files/{path}` · `DELETE …` | edit / reject file | contributor | 3 |
-| `GET /api/v1/proposals/{id}/apply-options` | which modes are possible (user / service) and why not | contributor | 3 |
-| `POST /api/v1/proposals/{id}:apply` | open PR (`mode: user` default; `service` only if team policy allows) | contributor | 3 |
-| `GET /api/v1/proposals/{id}/patch` | download patch | contributor | 3 |
+| `POST /api/v1/repos/{id}/proposals` `{ topicId, notes? }` | start a Draft: an agent run owned per `agent.propose.owner` (`on-behalf-of` the engineer by default). `202` with the proposal; `403 not_opted_in` when no team that owns the repo has opted in, `429 limit_reached` at the per-repo daily limit, `400 notes_needed` for a draft-with-input topic without notes, `409 not_open` when the suggestion is not open, `503 no_agent_host` when the deployment has no agent host | contributor | 3 |
+| `GET /api/v1/repos/{id}/drafts` | can the caller start a Draft here: `{ available, reason, detail, owner, remaining }` (the web app shows the reason) | viewer | 3 |
+| `GET /api/v1/proposals` (`?repo=`, `?status=`, `?mine=true`) | proposals, newest first | viewer | 3 |
+| `GET /api/v1/proposals/{id}` | status, run status, explanation, files with Footing's diff and reason, files left out, still to do, validation problems, PR | viewer | 3 |
+| `GET /api/v1/proposals/{id}/patch` | the validated change as a unified diff, for the local path | viewer | 3 |
+| `POST /api/v1/proposals/{id}:apply` | start the apply run: push `<branchPrefix><topic>/<short-id>` (`agent/footing/` on Agent Plane) and open a draft PR as the run's owner | contributor (the requester) | 3 |
+| `POST /api/v1/proposals/{id}:discard` | drop a proposal that is not applied; the suggestion opens again | contributor (the requester) | 3 |
 | `GET /api/v1/migration` | ADO → GitHub status rollup and list | viewer | 4 |
 | `PUT /api/v1/repos/{id}/migration` | manual status / link | admin | 4 |
 | `GET/PUT /api/v1/policies/{scope}` | org / team / repo policy | admin / team contributor for own team | 3 |

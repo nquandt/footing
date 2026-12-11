@@ -3,7 +3,7 @@
 | Term | Meaning |
 | --- | --- |
 | **Agent definition** | The host's named agent (e.g. `repo-reader`, `repo-author`): harness, tools, limits, default model and a read-only Git policy (`git: { access: read, allow: […] }`). |
-| **Agent host** | Footing's POC implementation of the Agent Run API for Propose (pi in per-run sandboxes; holds engineers' linked Copilot logins). Replaced by Sand / Agent Plane run hosts later. |
+| **Agent host** | (Superseded 2026-12-11, ADR-0017) A POC implementation of the Agent Run API that Footing planned for Propose. Drafts run on Agent Plane instead. |
 | **Agent run** | One unit of agent work that needs a workspace or tools (Propose): submitted to the Agent Run API with an agent task, an agent definition and an owner, polled until done, returns structured output and artifacts. |
 | **Agent Run API** | The generic async request-reply contract Footing uses for agent runs (`POST /v1/runs`, poll `GET /v1/runs/{id}`). Judge and Propose both use it (Agent Plane hosts it). |
 | **Agent task** | Footing's definition of a piece of agent work (`footing-judge`, `footing-proposer`), versioned by its skill (`footing-proposer@<skill version>`): skill, prompt template, inputs, output schema, workspace rule, artifacts. |

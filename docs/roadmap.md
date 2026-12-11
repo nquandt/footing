@@ -74,24 +74,25 @@ of 20 judgments.
 
 ## Phase 3: Guided fix (first teams)
 
-The [build plan](plans/phase-2-3-build-plan.md#phase-3-the-guided-fix) proposes a change to the list below, pending
-the owner's decision D3: drafts run as the agent `footing` on Agent Plane (Footing pays), the engineer opens the
-PR as themselves, and Footing builds no pi host or Copilot login linking.
+Decided 2026-12-11 ([ADR-0018 amendment](adr/0018-run-definition-and-owner-judge-direct-call.md#amendment-2026-12-11-an-engineers-draft-is-the-engineers-work)): a Draft that an engineer starts is the engineer's work, an
+on-behalf-of Agent Plane run in the engineer's Sand context with the engineer's inference, and the PR is a draft PR
+opened as the engineer. The Judge stays service work of the agent `footing`. Footing builds no pi host and no
+Copilot or GitHub login flow; the run owner stays a parameter (`agent.propose.owner`).
 
-- Topics + skills: `agents-md-author`, `codeowners-author`.
-- `packages/agent-run-contract` (schemas + conformance suite; send it to the platform team), agent
-  host + sandbox (`local-process` driver, then `aca-job-queue`), spike: pi SDK in Bun inside a
-  container, GitHub/ADO read PATs in Key Vault.
-- `AgentRunClient` (`agent-run-http`, `agent-run-fake`), server-side poller; `repo-author` agent
-  definition; propose task (`footing-proposer`) + patch validation; Copilot login linking; Propose
-  `on-behalf-of` the engineer (`agent.propose.owner`, [open question 13](open-questions.md)); improve
-  lens; contributor GitHub App with user authorization; ADO OBO; apply → PR as the engineer with the
-  `Generated-by` trailer; webhook tracking; suggestion assignee.
-- Propose pilot on Sand / Agent Plane once Sand S1, S6 and S7 exist; Agent Plane service-owned runs
-  after A1–A4.
-- Policy (team opt-in), suggestion states, snooze / won't adopt.
+- Topics + skills: `agents-md-author`, `codeowners-author`; personas `author` (Git read) and `publish` (push
+  `footing/…` branches, draft PRs) of the agent `footing`.
+- Shared proposal checks for the CLI and the server (`checkProposal`, `checkPushedTree` in `@footing/rules`).
+- Server propose task: `agent_runs` and `proposals` tables, poller, limits (5 at once, 10 per repo per day, expiry
+  after 14 days); apply run → draft PR with the `Generated-by` trailer; the pushed tree is checked against the
+  approved files.
+- Improve lens: Draft (with notes for `draft-with-input` topics), proposal page (status, diff, explanation, still to
+  do, validation), apply; suggestion states and assignee; PR tracking (poll) moves suggestions to done or declined.
+- Policy: team opt-in (`drafts`), snooze / won't adopt.
+- UI: filters, search, sort, sticky headers, empty and loading states, clear errors, light and dark themes.
+- Security review + prompt-injection fixture repo and tests (exit criterion).
+- Platform: Agent Plane runs on behalf of a person (R-7) gates Draft on the deployment; Sand S7 (read-only
+  per-sandbox repo list) hardens it. Azure DevOps drafts follow GitHub.
 - CLI: `footing assess .`, `footing skill install|run`.
-- Security review + prompt-injection test repo (exit criterion).
 
 Exit: 3–5 volunteer teams opened PRs through the flow; merged/declined feedback collected; no unreviewed
 change reached any repo.
