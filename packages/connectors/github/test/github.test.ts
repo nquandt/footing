@@ -30,7 +30,10 @@ const ROUTES: FakeRoute[] = [
     match: `GET ${API}/repos/contoso/web/pulls/7`,
     respond: () => json({ number: 7, state: "closed", merged: true, merged_at: "2026-12-10T00:00:00Z" }),
   },
-  { match: `GET ${API}/repos/contoso/web/pulls/8`, respond: () => json({ number: 8, state: "closed", merged_at: null }) },
+  {
+    match: `GET ${API}/repos/contoso/web/pulls/8`,
+    respond: () => json({ number: 8, state: "closed", merged_at: null }),
+  },
   { match: `GET ${API}/repos/contoso/web/pulls/9`, respond: () => json({ number: 9, state: "open", merged_at: null }) },
   { match: `GET ${API}/repos/contoso/web/pulls/10`, respond: () => json({ message: "Not Found" }, { status: 404 }) },
   { match: `GET ${API}/orgs/contoso`, respond: () => json({ login: "contoso", node_id: "O_contoso" }) },
