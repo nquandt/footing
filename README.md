@@ -102,18 +102,27 @@ you ([ADR-0022](docs/adr/0022-local-judge-and-propose.md), [spec](docs/specs/loc
 npm install -g @github/copilot      # or: winget install GitHub.Copilot · brew install copilot-cli · gh copilot
 ```
 
-Then the Footing CLI, built from a clone (Bun 1.3+) into one file on your `PATH`:
+Then the Footing CLI, one file that needs no Bun and no clone to run:
 
-```sh
-git clone https://github.com/nquandt/footing && cd footing
-bun install
-bun build --compile apps/cli/src/main.ts --outfile ~/.local/bin/footing
-#   Windows: --outfile $HOME/bin/footing.exe (a folder on your PATH)
-footing --version
-```
+- **From your Footing** (the usual way): open your organization's Footing, sign in, and go to **CLI** (`/cli`).
+  Pick your system and run the one-line command it shows (PowerShell on Windows, `curl` on Linux and macOS): it
+  downloads the program with a short-lived link, checks its SHA-256 and puts `footing` on your `PATH`. The page also
+  has the direct download and the hash. Any signed-in person with a Footing role can install it
+  ([how it works](docs/deploy.md#the-cli-release)). Later, `footing update --url <your Footing>` tells you when there
+  is a newer version.
+- **From a GitHub release:** each release tag has the same programs (windows-x64, linux-x64, darwin-arm64,
+  darwin-x64) and `SHA256SUMS`.
+- **From a clone** (Bun 1.3+):
 
-The file needs no Bun and no clone to run. Or run from the clone without building: `bun apps/cli/src/main.ts ...`.
-Releases will ship the same binaries (windows-x64, linux-x64, darwin-arm64, darwin-x64) for download.
+  ```sh
+  git clone https://github.com/nquandt/footing && cd footing
+  bun install
+  bun build --compile apps/cli/src/main.ts --outfile ~/.local/bin/footing
+  #   Windows: --outfile $HOME/bin/footing.exe (a folder on your PATH)
+  footing --version
+  ```
+
+  Or run from the clone without building: `bun apps/cli/src/main.ts ...`.
 
 **Check and sign in.**
 

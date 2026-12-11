@@ -4,6 +4,7 @@ import { AdminJobs } from "./lenses/admin/AdminJobs.tsx";
 import { AdminLens } from "./lenses/admin/AdminLens.tsx";
 import { AdminRulePacks } from "./lenses/admin/AdminRulePacks.tsx";
 import { AdminUsage } from "./lenses/admin/AdminUsage.tsx";
+import { CliLens } from "./lenses/cli/CliLens.tsx";
 import { GuideLens } from "./lenses/guide/GuideLens.tsx";
 import { CompanyView } from "./lenses/health/CompanyView.tsx";
 import { RepoView } from "./lenses/health/RepoView.tsx";
@@ -66,6 +67,9 @@ const homeRoute = createRoute({
 const teamRoute = createRoute({ getParentRoute: () => rootRoute, path: "/teams/$teamId", component: TeamView });
 
 const guideRoute = createRoute({ getParentRoute: () => rootRoute, path: "/guide", component: GuideLens });
+
+// "Install the CLI" (the CLI release of this Footing). /cli/download is the server's ticket download, not a page.
+const cliRoute = createRoute({ getParentRoute: () => rootRoute, path: "/cli", component: CliLens });
 
 const inventoryRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -138,6 +142,7 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   teamRoute,
   guideRoute,
+  cliRoute,
   inventoryRoute,
   healthRoute,
   repoRoute,

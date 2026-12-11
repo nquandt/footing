@@ -15,6 +15,7 @@ import {
 } from "./local/commands.ts";
 import { reportDetail, reportTable } from "./report.ts";
 import { createRuntime, loadPacks, type Runtime } from "./runtime.ts";
+import { updateCmd } from "./update.ts";
 
 export const VERSION: string = pkg.version;
 
@@ -41,6 +42,8 @@ On this computer, with the GitHub Copilot CLI (no server, no cloud; any git chec
                                                 not touched); --push pushes it, --pr opens a draft PR (gh)
   footing doctor [--live]                       check git, gh and the Copilot CLI (--live: one test prompt)
   footing login                                 sign in to GitHub Copilot (the Copilot CLI's login)
+  footing update [--url <footing address>]      compare with the version of a deployed Footing ($FOOTING_URL);
+                                                its "Install the CLI" page (<address>/cli) installs a new one
 
 Options:
   -c, --config <file>   config file (default: $FOOTING_CONFIG or ./footing.config.yaml)
@@ -84,6 +87,7 @@ export async function main(
       push: { type: "boolean" },
       pr: { type: "boolean" },
       live: { type: "boolean" },
+      url: { type: "string" },
       verbose: { type: "boolean", short: "v" },
       version: { type: "boolean", short: "V" },
       help: { type: "boolean", short: "h" },
@@ -98,6 +102,10 @@ export async function main(
   if (values.help || !command) {
     print(USAGE);
     return values.help ? 0 : 2;
+  }
+  if (command === "update") {
+    const url = values.url ?? process.env.FOOTING_URL;
+    return await updateCmd({ version: VERSION, out: print, ...(url ? { url } : {}) });
   }
   if (["judge", "propose", "doctor", "login"].includes(command)) {
     const flags: LocalFlags = {

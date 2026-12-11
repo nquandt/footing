@@ -16,13 +16,37 @@ the generated typed client. Version prefix `/api/v1`; breaking changes get `/api
 
 ## Open endpoints (no sign-in)
 
-Easy Auth excludes these two paths only ([infra/main.bicep](../../infra/main.bicep)); both are read-only and carry
-no data.
+Easy Auth excludes these paths only ([infra/main.bicep](../../infra/main.bicep)); all are read-only. The first two
+carry no data; `/cli/download` answers only to a download ticket ([The CLI release](#the-cli-release)).
 
 | Method & path | Answer |
 | --- | --- |
 | `GET /healthz` | `{ status: "ok", version }`: `version` is `FOOTING_VERSION` as set (the image tag, `v0.4.0`), else `dev`. The liveness and startup probes and the deploy read it. |
 | `GET /v1/version` | `{ version, api, requires }`, the shape of the platform's other products (Sand, Agent Plane, Switchboard, Orchestra). `version`: the image tag without the `v` (`0.4.0`), else the version in `package.json`. `api`: the version of this API (`/api/v1`), 1; a breaking change increments it. `requires`: what this version needs from other products; with `agent.client.kind: http` it is `{ agentplane: { version: ">=0.8.0", api: 1 } }`, else `{}`. The platform dashboard reads it (its register step and the compatibility check; nquandt/platform ADR 0009). |
+
+| `GET /cli/download?ticket=<ticket>` | One file of the CLI release, for a terminal command. The ticket is the only permission: the server reads no principal on this path. 401 for a missing, changed or ended ticket. |
+
+## The CLI release
+
+The release workflow builds `footing` for each target and uploads it, with `SHA256SUMS` and `manifest.json`, to the
+private Blob container `cli` as `<version>/`; `latest.json` is a copy of the newest manifest
+([deploy](../deploy.md#the-cli-release)). The server reads the container with its managed identity and gives the files
+to anyone with a Footing role (viewer or more: the `/api/*` rule below). The CLI binary is not secret (the repository
+is public and the GitHub release has it too); the sign-in keeps the deployment's own channel to its people.
+
+| Method & path | Answer |
+| --- | --- |
+| `GET /api/v1/cli` | `{ configured, latest }`: `configured` false when the deployment serves no CLI; `latest` the manifest of `latest.json` (`{ schema: 1, version, commit, builtAt, files: [{ target, name, sha256, size }] }`, `CliManifest` in `packages/api-contract`), null before the first upload. A `latest.json` that is not a manifest is a 500. |
+| `GET /api/v1/cli/{version}/{file}` | The file as an attachment; a program has `x-footing-sha256`. `version` is semver without `v`; `file` is one of `footing-windows-x64.exe`, `footing-linux-x64`, `footing-darwin-arm64`, `footing-darwin-x64`, `SHA256SUMS`, `manifest.json`, and a program must be listed in that version's `manifest.json`. Anything else is 404 and never reaches the store: no client path is ever passed through. |
+| `POST /api/v1/cli/{version}/{file}/ticket` | 201 `{ path, expiresAt }`: `path` is `/cli/download?ticket=<ticket>`, good for 10 minutes (any number of downloads in that time). The ticket is `<claims>.<HMAC-SHA256>` (version, file, end) sealed with a random key of the server process: the server keeps no list, and a restart or a new revision ends the open tickets (the page makes a new one). |
+
+Settings of the server: `FOOTING_CLI_ACCOUNT` and `FOOTING_CLI_CONTAINER` (the Blob container, read with an Entra
+token of `FOOTING_ID_CLIENT_ID`, Storage Blob Data Reader), or `FOOTING_CLI_DIR` (a folder with the same layout: local
+runs and tests). Neither: `configured` is false.
+
+`footing update` cannot download: the downloads need the browser's sign-in and the CLI has none to a Footing server.
+With `--url <address>` (or `FOOTING_URL`) it compares its version with the open `GET /v1/version` (exit 0 the same,
+10 different) and points to the page `/cli`.
 
 ## Public endpoints (v1, by phase)
 

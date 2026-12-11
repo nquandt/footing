@@ -383,3 +383,64 @@ export type SnoozeBody = z.infer<typeof SnoozeBody>;
 export type WontAdoptBody = z.infer<typeof WontAdoptBody>;
 export type ReopenBody = z.infer<typeof ReopenBody>;
 export type AssignBody = z.infer<typeof AssignBody>;
+
+// == The Footing CLI release (docs/specs/api.md#the-cli-release; docs/deploy.md#the-cli-release)
+// The release workflow builds one standalone `footing` per target (scripts/build-cli.ts) and uploads them with
+// SHA256SUMS and manifest.json to `<container>/<version>/`; `<container>/latest.json` is a copy of the newest manifest.
+
+/** The targets of a release: Bun's `--target`, and the file name in the release folder. */
+export const CLI_TARGETS = [
+  { target: "windows-x64", bun: "bun-windows-x64", file: "footing-windows-x64.exe", label: "Windows (x64)" },
+  { target: "linux-x64", bun: "bun-linux-x64", file: "footing-linux-x64", label: "Linux (x64)" },
+  { target: "darwin-arm64", bun: "bun-darwin-arm64", file: "footing-darwin-arm64", label: "macOS (Apple silicon)" },
+  { target: "darwin-x64", bun: "bun-darwin-x64", file: "footing-darwin-x64", label: "macOS (Intel)" },
+] as const;
+export type CliTarget = (typeof CLI_TARGETS)[number]["target"];
+const cliTargetIds = CLI_TARGETS.map((t) => t.target) as [CliTarget, ...CliTarget[]];
+
+/** The files of a release folder besides the programs. */
+export const CLI_EXTRA_FILES = ["SHA256SUMS", "manifest.json"] as const;
+/** Every file name a release folder may hold: nothing else is ever read from the store. */
+export const CLI_FILES: readonly string[] = [...CLI_TARGETS.map((t) => t.file), ...CLI_EXTRA_FILES];
+
+/** A release version: semver without "v"; dot-separated pre-release parts, so no part is ever "." or "..". */
+export const CLI_VERSION_PATTERN = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/;
+
+export const CliFile = z.object({
+  target: z.enum(cliTargetIds),
+  name: z.string(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  size: z.number().int().positive(),
+});
+export type CliFile = z.infer<typeof CliFile>;
+
+/** `manifest.json` of a release folder, and `latest.json` (the same document for the newest release). */
+export const CliManifest = z
+  .object({
+    schema: z.literal(1),
+    version: z.string().regex(CLI_VERSION_PATTERN),
+    commit: z
+      .string()
+      .regex(/^[0-9a-f]{7,40}$/)
+      .nullable(),
+    builtAt: z.iso.datetime({ offset: true }),
+    files: z.array(CliFile).min(1),
+  })
+  .superRefine((m, ctx) => {
+    const seen = new Set<string>();
+    for (const [i, f] of m.files.entries()) {
+      const want = CLI_TARGETS.find((t) => t.target === f.target)?.file;
+      if (f.name !== want) ctx.addIssue({ code: "custom", path: ["files", i, "name"], message: `must be ${want}` });
+      if (seen.has(f.target)) ctx.addIssue({ code: "custom", path: ["files", i, "target"], message: "repeated" });
+      seen.add(f.target);
+    }
+  });
+export type CliManifest = z.infer<typeof CliManifest>;
+
+/** `GET /api/v1/cli`: `configured` false when this deployment serves no CLI; `latest` null before the first upload. */
+export const CliInfoDto = z.object({ configured: z.boolean(), latest: CliManifest.nullable() });
+export type CliInfoDto = z.infer<typeof CliInfoDto>;
+
+/** `POST /api/v1/cli/<version>/<file>/ticket`: a download address that needs no sign-in, good until `expiresAt`. */
+export const CliTicketDto = z.object({ path: z.string(), expiresAt: z.string() });
+export type CliTicketDto = z.infer<typeof CliTicketDto>;

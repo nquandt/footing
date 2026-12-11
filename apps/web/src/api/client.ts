@@ -1,4 +1,6 @@
 import type {
+  CliInfoDto,
+  CliTicketDto,
   CollectJobDto,
   ConnectionDto,
   MeResponse,
@@ -167,4 +169,17 @@ export function usePackInfo() {
     topics: new Map(packs.flatMap((p) => p.topics.map((t) => [t.id, t] as const))),
     packs,
   };
+}
+
+/** The CLI release of this Footing (the "Install the CLI" page). */
+export const useCliInfo = () => useQuery({ queryKey: ["cli"], queryFn: () => get<CliInfoDto>("/api/v1/cli") });
+
+/** A download address for one file that needs no sign-in for 10 minutes (for a terminal command). */
+export async function cliTicket(version: string, file: string): Promise<CliTicketDto> {
+  const res = await fetch(`/api/v1/cli/${encodeURIComponent(version)}/${encodeURIComponent(file)}/ticket`, {
+    method: "POST",
+    headers: { accept: "application/json" },
+  });
+  if (!res.ok) throw new ApiError(res.status, `could not get a download ticket: ${res.status} ${res.statusText}`);
+  return (await res.json()) as CliTicketDto;
 }

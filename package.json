@@ -33,6 +33,7 @@
     "dependency-cruiser": "^18.9.0",
     "typescript": "^6",
     "@footing/cli": "workspace:*",
+    "@footing/api-contract": "workspace:*",
     "@footing/config": "workspace:*",
     "@footing/server": "workspace:*",
     "@footing/store-sqlite": "workspace:*",
