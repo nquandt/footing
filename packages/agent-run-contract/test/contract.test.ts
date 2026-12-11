@@ -85,7 +85,7 @@ describe("run request schema", () => {
     ["a prompt (the persona holds it now)", { ...good, prompt: "Grade it." }, ""],
     ["bad agent name", { ...good, agent: "../etc" }, "agent"],
     ["camelCase metadata key", { ...good, metadata: { repoId: "x" } }, "metadata"],
-    ["on-behalf-of identity", { ...good, identity: { mode: "on-behalf-of", subject: "x" } }, "identity"],
+    ["on-behalf-of without a subject", { ...good, identity: { mode: "on-behalf-of" } }, "identity"],
     ["requestedBy not a user", { ...good, requestedBy: "svc:x" }, "requestedBy"],
     [
       "17 metadata keys",
@@ -121,7 +121,8 @@ describe("parseRunRequest (Agent Plane's readBody)", () => {
     ["workspace", { ...good, workspace: {} }, "unsupported_feature"],
     ["connections", { ...good, connections: [] }, "unsupported_feature"],
     ["mcpServers", { ...good, mcpServers: [] }, "unsupported_feature"],
-    ["on-behalf-of", { ...good, identity: { mode: "on-behalf-of" } }, "unsupported_feature"],
+    ["a team agent (a later owner mode)", { ...good, identity: { mode: "team-agent" } }, "unsupported_feature"],
+    ["on-behalf-of without a subject", { ...good, identity: { mode: "on-behalf-of" } }, "invalid_request +errors"],
     ["an unknown field", { ...good, extra: 1 }, "invalid_request +errors"],
   ])("%s → %s", (_name, body, code) => {
     expect(codeOf(body)).toBe(code);

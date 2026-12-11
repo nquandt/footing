@@ -2,7 +2,7 @@
 # review; register it in the agents repo (with the reader/ files under agents/footing/reader/). See README.md here.
 id: footing
 displayName: Footing
-description: Grades repositories against Footing's rule packs (reader) and later drafts their fixes (author).
+description: Grades repositories against Footing's rule packs (reader), drafts their fixes (author) and publishes an approved fix as a draft pull request (publish).
 team: platform
 sponsors: ["<sponsor object ID>"]                            # the Entra object ID of the sponsoring person
 maintainers:
@@ -40,6 +40,16 @@ runPersonas:
     instructions: author/preamble.md
     capabilities: { git: read, pullRequest: none }   # edits its copy only; no push, no pull-request tool
     limits: { timeoutSeconds: 3600, maxTurns: 80, hints: 3 }
+  # Apply (ADR-0018 amendment 2026-12-11): an on-behalf-of run that writes exactly the approved files on a new branch
+  # under the agent's prefix, pushes it with the person's Git login and opens a draft pull request as the person. Sand
+  # refuses protected branches and merges; Footing checks the pushed tree against the approved files.
+  - id: publish
+    description: Pushes a change a person approved, on a new branch, and opens it as a draft pull request.
+    input: publish/input.schema.json
+    output: publish/output.schema.json
+    instructions: publish/preamble.md
+    capabilities: { git: push-branch, pullRequest: draft }   # branches under agent/footing/ only; draft PRs only
+    limits: { timeoutSeconds: 1800, maxTurns: 30, hints: 3 }
 grants:
   - { upstream: github, maxTier: read, note: "Clone the repositories Footing judges, and the rule-pack repository (rulePackRepo)." }
   - { upstream: ado, maxTier: read, note: "Clone the Azure DevOps repositories Footing judges." }

@@ -2,6 +2,7 @@ import { Database, type Statement } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  type AgentRunRecord,
   type Assessment,
   type AuditEvent,
   type CheckResult,
@@ -9,6 +10,7 @@ import {
   type Fact,
   type Namespace,
   newId,
+  type Proposal,
   type Repository,
   type RulePackVersion,
   type Snapshot,
@@ -84,6 +86,33 @@ function toSuggestion(r: Row): Suggestion {
     assigneeId: (r.assignee_id as string | null) ?? null,
     firstSeenAssessmentId: String(r.first_seen_assessment_id),
     lastSeenAssessmentId: String(r.last_seen_assessment_id),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  };
+}
+
+function toProposal(r: Row): Proposal {
+  return parse<Proposal>(r.doc);
+}
+
+function toAgentRun(r: Row): AgentRunRecord {
+  return {
+    id: String(r.id),
+    proposalId: String(r.proposal_id),
+    purpose: r.purpose as AgentRunRecord["purpose"],
+    owner: { mode: String(r.owner_mode), subject: (r.owner_subject as string | null) ?? null },
+    agent: String(r.agent),
+    persona: String(r.persona),
+    definition: String(r.definition),
+    request: parse(r.request),
+    externalRunId: (r.external_run_id as string | null) ?? null,
+    status: r.status as AgentRunRecord["status"],
+    pollCount: Number(r.poll_count),
+    nextPollAt: String(r.next_poll_at),
+    deadlineAt: (r.deadline_at as string | null) ?? null,
+    output: r.output == null ? null : parse(r.output),
+    errorCode: (r.error_code as string | null) ?? null,
+    errorMessage: (r.error_message as string | null) ?? null,
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   };
@@ -613,6 +642,107 @@ export function openSqliteStore(path: string, opts: { readonly?: boolean } = {})
         const sql = `SELECT * FROM suggestions ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY repo_id, topic_id`;
         // Cached like the rest (close() finalizes them): one statement per filter shape, a handful at most.
         return all(sql, ...params).map(toSuggestion);
+      },
+    },
+    proposals: {
+      async put(p) {
+        run(
+          `INSERT INTO proposals (id, repo_id, topic_id, suggestion_id, requested_by, owner_mode, owner_subject, status,
+             created_at, updated_at, expires_at, doc)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at,
+             expires_at = excluded.expires_at, doc = excluded.doc`,
+          p.id,
+          p.repoId,
+          p.topicId,
+          p.suggestionId,
+          p.requestedBy,
+          p.owner.mode,
+          p.owner.subject,
+          p.status,
+          p.createdAt,
+          p.updatedAt,
+          p.expiresAt,
+          json(p),
+        );
+      },
+      async get(id) {
+        const r = one("SELECT doc FROM proposals WHERE id = ?", id);
+        return r ? toProposal(r) : null;
+      },
+      async list(filter = {}) {
+        const where: string[] = [];
+        const params: unknown[] = [];
+        for (const [col, v] of [
+          ["repo_id", filter.repoId],
+          ["topic_id", filter.topicId],
+          ["requested_by", filter.requestedBy],
+        ] as const) {
+          if (v) {
+            where.push(`${col} = ?`);
+            params.push(v);
+          }
+        }
+        if (filter.statuses) {
+          if (filter.statuses.length === 0) return [];
+          where.push(`status IN (${filter.statuses.map(() => "?").join(", ")})`);
+          params.push(...filter.statuses);
+        }
+        const sql = `SELECT doc FROM proposals ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+          ORDER BY created_at DESC, id DESC LIMIT ?`;
+        return all(sql, ...params, filter.limit ?? 500).map(toProposal);
+      },
+      async countSince(repoId, since) {
+        const r = one("SELECT COUNT(*) AS n FROM proposals WHERE repo_id = ? AND created_at >= ?", repoId, since);
+        return Number(r?.n ?? 0);
+      },
+    },
+    agentRuns: {
+      async put(x) {
+        run(
+          `INSERT INTO agent_runs (id, proposal_id, purpose, owner_mode, owner_subject, agent, persona, definition,
+             request, external_run_id, status, poll_count, next_poll_at, deadline_at, output, error_code, error_message,
+             created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET external_run_id = excluded.external_run_id, status = excluded.status,
+             poll_count = excluded.poll_count, next_poll_at = excluded.next_poll_at, deadline_at = excluded.deadline_at,
+             output = excluded.output, error_code = excluded.error_code, error_message = excluded.error_message,
+             updated_at = excluded.updated_at`,
+          x.id,
+          x.proposalId,
+          x.purpose,
+          x.owner.mode,
+          x.owner.subject,
+          x.agent,
+          x.persona,
+          x.definition,
+          json(x.request),
+          x.externalRunId,
+          x.status,
+          x.pollCount,
+          x.nextPollAt,
+          x.deadlineAt,
+          x.output === null ? null : json(x.output),
+          x.errorCode,
+          x.errorMessage,
+          x.createdAt,
+          x.updatedAt,
+        );
+      },
+      async get(id) {
+        const r = one("SELECT * FROM agent_runs WHERE id = ?", id);
+        return r ? toAgentRun(r) : null;
+      },
+      async ofProposal(proposalId) {
+        return all("SELECT * FROM agent_runs WHERE proposal_id = ? ORDER BY created_at, id", proposalId).map(
+          toAgentRun,
+        );
+      },
+      async active() {
+        return all(
+          `SELECT * FROM agent_runs WHERE status IN ('pending', 'queued', 'running', 'resuming')
+           ORDER BY created_at, id`,
+        ).map(toAgentRun);
       },
     },
     audit: {

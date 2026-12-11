@@ -26,6 +26,13 @@ function ghRepo(name: string, extra: Record<string, unknown> = {}) {
 }
 
 const ROUTES: FakeRoute[] = [
+  {
+    match: `GET ${API}/repos/contoso/web/pulls/7`,
+    respond: () => json({ number: 7, state: "closed", merged: true, merged_at: "2026-12-10T00:00:00Z" }),
+  },
+  { match: `GET ${API}/repos/contoso/web/pulls/8`, respond: () => json({ number: 8, state: "closed", merged_at: null }) },
+  { match: `GET ${API}/repos/contoso/web/pulls/9`, respond: () => json({ number: 9, state: "open", merged_at: null }) },
+  { match: `GET ${API}/repos/contoso/web/pulls/10`, respond: () => json({ message: "Not Found" }, { status: 404 }) },
   { match: `GET ${API}/orgs/contoso`, respond: () => json({ login: "contoso", node_id: "O_contoso" }) },
   {
     match: `GET ${API}/orgs/contoso/repos`,
@@ -170,6 +177,15 @@ describe("github connector", () => {
     expect(http.requests.at(-1)?.headers.accept).toBe("application/vnd.github.raw+json");
     expect(await connector.content?.read(ref("web"), "main", "CLAUDE.md")).toBeNull();
     expect(await connector.content?.tree(ref("empty"), "main")).toEqual([]);
+  });
+
+  test("pulls.read: merged, closed, open, or null when there is no such pull request", async () => {
+    const { connector } = setup({ org: "contoso" });
+    expect(githubConnector.capabilities).toContain("pulls.read");
+    expect(await connector.pulls?.state(ref("web"), 7)).toBe("merged");
+    expect(await connector.pulls?.state(ref("web"), 8)).toBe("closed");
+    expect(await connector.pulls?.state(ref("web"), 9)).toBe("open");
+    expect(await connector.pulls?.state(ref("web"), 10)).toBeNull();
   });
 
   test("platform facts: pushedAt stands in for the last commit (heuristic) until history.read", async () => {

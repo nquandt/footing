@@ -469,17 +469,40 @@
             "additionalProperties": false
           },
           "identity": {
-            "type": "object",
-            "properties": {
-              "mode": {
-                "type": "string",
-                "const": "service"
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "service"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "on-behalf-of"
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "mode",
+                  "subject"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "mode"
-            ],
-            "additionalProperties": false
+            ]
           },
           "callback": {
             "type": "object",
@@ -541,6 +564,9 @@
             "type": "object",
             "properties": {
               "mode": {
+                "type": "string"
+              },
+              "subject": {
                 "type": "string"
               }
             },

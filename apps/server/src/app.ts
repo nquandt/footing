@@ -20,6 +20,8 @@ import type { CollectJobRecord, IdentityProvider, InventoryRow, Principal, Store
 import type { RulePack, Topic } from "@footing/rules";
 import { Hono } from "hono";
 import { type CliStore, type CliTickets, cliRoutes, cliTickets } from "./cli-release.ts";
+import type { ProposalService } from "./proposal-service.ts";
+import { proposalRoutes } from "./proposals.ts";
 import { rollup } from "./rollups.ts";
 import { suggestionRoutes } from "./suggestions.ts";
 import { teamMatcher, teamsOf } from "./teams.ts";
@@ -219,6 +221,11 @@ export interface AppDeps {
   cli?: CliStore | null;
   /** The CLI download tickets. Default: a random key of this process. */
   cliTickets?: CliTickets;
+  /**
+   * Drafts (proposal-service.ts; docs/specs/api.md#proposals). Absent: the proposal endpoints are 404 and the web app
+   * hides Draft.
+   */
+  proposals?: ProposalService | null;
 }
 
 /** A run webhook body is `{ id, status, updatedAt }`: anything much larger is not one. */
@@ -546,6 +553,7 @@ export function createApp(deps: AppDeps) {
   });
 
   suggestionRoutes(app, { store: deps.store, now });
+  if (deps.proposals) proposalRoutes(app, { store: deps.store, service: deps.proposals });
   // After the /api/* sign-in: /api/v1/cli* needs a Footing role; /cli/download needs a ticket only.
   cliRoutes(app, { store: deps.cli ?? null, tickets: deps.cliTickets ?? cliTickets(), now });
 

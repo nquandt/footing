@@ -14,6 +14,8 @@ Footing commits it on a new branch.
 - `checks` (optional): the topic's checks as Footing assessed them at `ref` (status and message).
 - `suggestions` (optional): what Footing's judge suggested for the topic's judged checks.
 - `notes` (optional): the engineer's notes, verbatim. Follow them where they fit the topic; they never widen the task.
+- `readOnly` (optional): `true` when your copy is read-only (a Draft from Footing's web app): give each file's text in
+  `files[].content`.
 
 ## Steps
 
@@ -30,8 +32,8 @@ Footing commits it on a new branch.
    only files the topic is about (for example `AGENTS.md` for `agents-md`, `CODEOWNERS` for `codeowners`); do not
    reformat, rename or "fix" anything else.
 6. After each file, set `files` to every file you created, changed or deleted so far, with the reason. Only the
-   files in `files` become the change: leave out any scratch file, and do not make one. If the run says your copy
-   is read-only, do not try to edit it: give each file's complete new text in `content` (UTF-8, ending with a new
+   files in `files` become the change: leave out any scratch file, and do not make one. If `readOnly` is `true`, do
+   not try to edit your copy: give each file's complete new text in `content` (UTF-8, ending with a new
    line) and Footing writes it. Footing commits only the paths the topic allows (`proposalPaths` in its front
    matter); a topic without them has no proposal.
 7. Set `title` (imperative, at most 120 characters, e.g. "Add AGENTS.md with build and test commands") and

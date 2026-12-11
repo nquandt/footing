@@ -1,4 +1,4 @@
-import { CheckStatus, LevelState, REASON_MAX, SuggestionState, Visibility } from "@footing/domain";
+import { CheckStatus, LevelState, ProposalStatus, REASON_MAX, SuggestionState, Visibility } from "@footing/domain";
 import { z } from "zod";
 
 // HTTP contract shared by apps/server and apps/web (docs/specs/api.md). Phase 0.5: the inventory
@@ -444,3 +444,113 @@ export type CliInfoDto = z.infer<typeof CliInfoDto>;
 /** `POST /api/v1/cli/<version>/<file>/ticket`: a download address that needs no sign-in, good until `expiresAt`. */
 export const CliTicketDto = z.object({ path: z.string(), expiresAt: z.string() });
 export type CliTicketDto = z.infer<typeof CliTicketDto>;
+
+// Proposals (Phase 3): POST /api/v1/repos/{id}/proposals, GET /api/v1/proposals, GET /api/v1/proposals/{id},
+// GET /api/v1/proposals/{id}/patch, POST /api/v1/proposals/{id}:apply · :discard.
+
+export const StartProposalBody = z
+  .object({
+    topicId: z.string().min(1).max(64),
+    /** The engineer's notes for the agent (draft-with-input topics need them, e.g. the CODEOWNERS default owner). */
+    notes: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+export type StartProposalBody = z.infer<typeof StartProposalBody>;
+
+export const ProposalActionName = z.enum(["apply", "discard"]);
+export type ProposalActionName = z.infer<typeof ProposalActionName>;
+
+export const ProposalRunDto = z.object({
+  purpose: z.enum(["draft", "apply"]),
+  status: z.string(),
+  externalRunId: z.string().nullable(),
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ProposalRunDto = z.infer<typeof ProposalRunDto>;
+
+export const ProposalFileDto = z.object({
+  path: z.string(),
+  reason: z.string(),
+  /** A new file (nothing at the base). */
+  created: z.boolean(),
+  diff: z.string(),
+  added: z.number().int(),
+  removed: z.number().int(),
+});
+export type ProposalFileDto = z.infer<typeof ProposalFileDto>;
+
+export const ProposalDto = z.object({
+  id: z.string(),
+  repoId: z.string(),
+  repoKey: z.string(),
+  repoName: z.string(),
+  repoUrl: z.string(),
+  topicId: z.string(),
+  topicTitle: z.string(),
+  suggestionId: z.string().nullable(),
+  status: ProposalStatus,
+  /** Whose work the runs are: `on-behalf-of` (the requester), `service`, or a later mode. */
+  owner: z.object({ mode: z.string(), subject: z.string().nullable() }),
+  requestedBy: z.string(),
+  requestedByName: z.string(),
+  notes: z.string().nullable(),
+  baseBranch: z.string().nullable(),
+  baseRef: z.string(),
+  definition: z.string(),
+  title: z.string().nullable(),
+  explanation: z.string().nullable(),
+  stillToDo: z.array(z.string()),
+  files: z.array(ProposalFileDto),
+  leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),
+  problems: z.array(z.string()),
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+  pr: z
+    .object({
+      url: z.string(),
+      number: z.number().int(),
+      branch: z.string(),
+      commit: z.string(),
+      state: z.enum(["open", "merged", "closed"]),
+      checkedAt: z.string().nullable(),
+    })
+    .nullable(),
+  /** The branch an apply pushes. */
+  branch: z.string(),
+  runs: z.array(ProposalRunDto),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  expiresAt: z.string(),
+  /** What the caller may do now. */
+  actions: z.array(ProposalActionName),
+});
+export type ProposalDto = z.infer<typeof ProposalDto>;
+
+export const ProposalListQuery = z.object({
+  repo: z.string().optional(),
+  topic: z.string().optional(),
+  status: z
+    .string()
+    .optional()
+    .refine(
+      (v) => !v || v.split(",").every((s) => ProposalStatus.safeParse(s).success),
+      "status is a comma-separated list of proposal statuses",
+    ),
+  mine: z.enum(["true", "false"]).optional(),
+});
+export type ProposalListQuery = z.infer<typeof ProposalListQuery>;
+
+export const ProposalListResponse = z.object({ items: z.array(ProposalDto) });
+export type ProposalListResponse = z.infer<typeof ProposalListResponse>;
+
+/** What the Draft button may do on a repo (GET /api/v1/repos/{id}/drafts): the web app shows the reason when not. */
+export const DraftAvailability = z.object({
+  available: z.boolean(),
+  /** Why not: `no_agent_host`, `not_opted_in`, `not_contributor`, `limit_reached`. */
+  reason: z.string().nullable(),
+  detail: z.string().nullable(),
+  owner: z.string(),
+  remaining: z.number().int(),
+});
+export type DraftAvailability = z.infer<typeof DraftAvailability>;

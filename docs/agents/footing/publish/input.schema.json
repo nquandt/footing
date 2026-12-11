@@ -1,0 +1,78 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "repoUrl",
+    "base",
+    "branch",
+    "title",
+    "body",
+    "trailer",
+    "files"
+  ],
+  "properties": {
+    "repoUrl": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 300,
+      "description": "The repository (https)."
+    },
+    "base": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "description": "The commit the new branch starts from: the commit the approved change was drafted on."
+    },
+    "branch": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 250,
+      "description": "The new branch to push (under the agent's branch prefix)."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 120,
+      "description": "The commit and pull request title."
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000,
+      "description": "The pull request description (Markdown)."
+    },
+    "trailer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The trailer line to end the commit message with, as given."
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "The approved files: write each one's content exactly, and change nothing else.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "content"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Repo-relative path."
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "The file's complete text."
+          }
+        }
+      }
+    }
+  }
+}
