@@ -2,6 +2,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useConnections, usePackInfo, useRollup } from "../../api/client.ts";
 import { pct } from "../../ui/format.ts";
 import { LevelBar } from "../../ui/Level.tsx";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { STATUS_LOOK, type Status } from "../../ui/StatusChip.tsx";
 import { ErrorNote, Loading, NoData, Tile } from "../../ui/states.tsx";
 import { TrendChart } from "../../ui/TrendChart.tsx";
@@ -223,7 +224,7 @@ export function CompanyView() {
             Each team against the level it chose, in name order. A team's goal is its own setting; scores are the same
             for everyone.
           </p>
-          <div className="table-wrap" style={{ border: "none" }}>
+          <ScrollTable label="Teams" bare>
             <table>
               <thead>
                 <tr>
@@ -255,7 +256,7 @@ export function CompanyView() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </div>
       )}
 
@@ -265,7 +266,7 @@ export function CompanyView() {
             <h2 style={{ display: "inline" }}>Namespaces</h2>
           </summary>
           <p className="small muted">GitHub organizations and Azure DevOps projects, in name order.</p>
-          <div className="table-wrap" style={{ border: "none" }}>
+          <ScrollTable label="Namespaces" bare>
             <table>
               <thead>
                 <tr>
@@ -304,7 +305,7 @@ export function CompanyView() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </details>
       )}
     </section>

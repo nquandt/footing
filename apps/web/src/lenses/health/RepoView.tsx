@@ -7,6 +7,7 @@ import { LevelBadge } from "../../ui/Level.tsx";
 import { PinButton } from "../../ui/PinButton.tsx";
 import { loadProposals } from "../../ui/proposals.ts";
 import { goalFor, humanReason, nextStep } from "../../ui/repoStatus.ts";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { StatusChip } from "../../ui/StatusChip.tsx";
 import { ErrorNote, Loading } from "../../ui/states.tsx";
 import { TrendChart } from "../../ui/TrendChart.tsx";
@@ -324,7 +325,7 @@ function TechnicalDetails({ r }: { r: RepoDetail }) {
           </label>
         </div>
       </div>
-      <div className="table-wrap" style={{ border: "none" }}>
+      <ScrollTable label="Facts" bare>
         <table>
           <thead>
             <tr>
@@ -353,13 +354,13 @@ function TechnicalDetails({ r }: { r: RepoDetail }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollTable>
 
       <h3 style={{ marginTop: "1rem" }}>Collect jobs</h3>
       {r.jobs.length === 0 ? (
         <p className="muted small">No collect jobs recorded.</p>
       ) : (
-        <div className="table-wrap" style={{ border: "none" }}>
+        <ScrollTable label="Collect jobs" bare>
           <table>
             <thead>
               <tr>
@@ -396,7 +397,7 @@ function TechnicalDetails({ r }: { r: RepoDetail }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       )}
     </details>
   );

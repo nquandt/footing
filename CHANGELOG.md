@@ -10,6 +10,13 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
   amended (access by app role or allow list, Key Vault App key, tag-only `poc` environment); a manual redeploy runs
   from the tag (`--ref v<version>`); the federated credential is `footing-poc-public`; the architecture overview says
   what is built; broken links fixed (roadmap, improve flow).
+- Web: long and wide tables keep their bearings. The Repos table scrolls inside its own box (as tall as the window
+  below the app header, scrolling both ways): its header row stays on top and the pin and repository columns stay
+  on the left, with opaque backgrounds in light and dark and on row hover. Long repository names end in an
+  ellipsis; the full name is in the tooltip. The same box (`ui/ScrollTable.tsx`) holds the long tables on
+  Organization (teams, namespaces), Improve, Migration, the repo page (facts, collect jobs) and Admin
+  (connections, collect jobs, usage, rule pack checks). The box is a labelled region you can focus and scroll
+  with the arrow keys; the tables are unchanged for screen readers.
 
 ## 0.3.0 (2026-12-10)
 

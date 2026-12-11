@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useRulePacks } from "../../api/client.ts";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { Empty, ErrorNote, Loading } from "../../ui/states.tsx";
 
 export function AdminRulePacks() {
@@ -30,7 +31,7 @@ export function AdminRulePacks() {
             ))}
           </ul>
           <h3>Checks</h3>
-          <div className="table-wrap" style={{ border: "none" }}>
+          <ScrollTable label="Checks" bare>
             <table>
               <thead>
                 <tr>
@@ -71,7 +72,7 @@ export function AdminRulePacks() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </div>
       ))}
     </>

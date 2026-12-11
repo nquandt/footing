@@ -63,6 +63,9 @@ A lens may import `ui/`, `api/` and its own files only.
   inferred / unowned), tech tags, archetype, last changed, open PRs, archived, CODEOWNERS present,
   level (Phase 2+), migration status (Phase 4).
 - Facets on every column; saved views in the URL. CSV export.
+- The table scrolls in its own box (window height below the app header, both directions): the header row and
+  the pin and name columns stay in view; long names end in an ellipsis with the full name as a tooltip. Other
+  long or wide tables use the same box (`ui/ScrollTable.tsx`).
 - **Unowned** and **inferred-only** quick filters: finding owners is a Phase 1 outcome.
 
 ### Health (Phase 2)
@@ -100,4 +103,5 @@ matters* inline (from the topic summary).
 
 ## Accessibility
 
-WCAG 2.2 AA: keyboard navigable, charts have table equivalents, color never the only signal.
+WCAG 2.2 AA: keyboard navigable, charts have table equivalents, color never the only signal. A scrolling table
+box is a labelled region that takes focus, so the arrow keys scroll it.
