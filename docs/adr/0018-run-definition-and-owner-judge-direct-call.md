@@ -1,7 +1,8 @@
 # ADR-0018: Agent runs have a definition and an owner; Judge is a direct model call
 
 - Status: Proposed
-- Date: 2026-12-08 (decision 3 amended 2026-12-09: [Judge is an agent run](#amendment-2026-12-09-judge-is-an-agent-run))
+- Date: 2026-12-08 (decision 3 amended 2026-12-09: [Judge is an agent run](#amendment-2026-12-09-judge-is-an-agent-run);
+  decision 4 replaced 2026-12-11: [an engineer's Draft is the engineer's work](#amendment-2026-12-11-an-engineers-draft-is-the-engineers-work))
 
 ## Context
 
@@ -74,7 +75,9 @@ ready. The platform team answered with a [report](../research/2026-12-08-platfor
      `POST /v1/runs` with `repo-reader`. Nothing above the port changes.
    Judge is owned by Footing (`service`): it's batch work no one person asked for, and Footing's
    Foundry resource pays. It runs in the server, concurrency 10.
-4. **POC Propose runs on behalf of the engineer** on our host:
+4. **POC Propose runs on behalf of the engineer** on our host. *Replaced on 2026-12-11 by the
+   [amendment](#amendment-2026-12-11-an-engineers-draft-is-the-engineers-work): a Draft is an on-behalf-of Agent Plane
+   run in the engineer's Sand context; no pi host, no Copilot login linking, the PR is a draft PR pushed through Sand.*
    1. The sandbox clones with the host's read-only PAT, never the engineer's credentials (on our host; see
       decision 2 for Sand).
    2. The model runs with the **engineer's GitHub Copilot login**, which the host holds per subject.
@@ -146,6 +149,61 @@ The owner rejected decision 3 and the separate Azure OpenAI resource of the Phas
 
 Consequences: a judgment costs a sandbox (minutes, not seconds) and Phase 2 depends on Agent Plane's run API (A1
 to A4) and the agent `footing`; until then the judge is off and judged checks read `unknown`.
+
+## Amendment (2026-12-11): an engineer's Draft is the engineer's work
+
+The owner decided (2026-12-11) how Phase 3 drafts run. It replaces decision 4 and the build plan's proposal D3
+(drafts as service work of the agent `footing`):
+
+> A Draft that an engineer starts in the web UI is that engineer's work (platform ADR 0006): an on-behalf-of Agent
+> Plane run in the engineer's Sand context, using the engineer's inference, with the PR opened as the engineer. The
+> scheduled Judge stays service work of the agent `footing`. Footing never selects the model provider and has no
+> AOAI/Foundry client. An engineer signs in once (to Sand) for model access and Git; Footing adds no Copilot or
+> GitHub login flow of its own.
+
+1. **The owner is a parameter, not an assumption.** The contract's `identity` is a tagged union. Footing sends
+   `{ mode: "on-behalf-of", subject: <Entra object id> }` for a Draft an engineer starts and `{ mode: "service" }`
+   for the Judge. A team agent's run (automation that a team owns) is a later mode of the same union; it is not
+   built. Config `agent.propose.owner` (`on-behalf-of`, the default, or `service`) picks the owner of Propose runs;
+   the `agent_runs` table stores `owner_mode` and an optional `owner_subject`, so a third mode needs no schema
+   change. Automated drafts (the maintenance bot, a lead's batch) will use service or team-agent inference, never a
+   person's.
+2. **Two runs per proposal, both on Agent Plane, agent `footing`:**
+   - **Draft:** persona `author`, Git `read`, no pull request. Input `{ rulePackId, topic, repoUrl, branch?, ref,
+     checks, suggestions, notes? }`; output `{ title, explanation, files: [{ path, reason, content }], stillToDo? }`.
+     The file contents are in the output (Agent Plane returns no artifacts). Footing checks them itself
+     (`checkProposal` in `@footing/rules`, the same checks as `footing propose`): only the topic's `proposalPaths`,
+     regular text files, no secret-shaped text, CODEOWNERS owners from the engineer's notes, at most 20 files and
+     200 KiB, and the diff is computed by Footing against the base it read through the connector.
+   - **Apply:** persona `publish`, Git `push-branch` (prefix `footing/`), pull requests `draft`. Input: the approved
+     files, the base commit, the branch name, the PR title and body and the commit trailer
+     `Generated-by: footing-proposer@<version>`. Output `{ branch, commit, pullRequest: { url, number } }`. The push
+     and the draft PR are the engineer's: Sand's Git proxy pushes with the engineer's GitHub login, and the PR goes
+     through the engineer's own GitHub connection. Footing then reads the pushed commit's tree through its connector
+     and compares it with the approved files (`checkPushedTree`); anything else marks the proposal `mismatch` and
+     the page says to close the PR.
+3. **Guardrails that do not depend on the agent:** the draft run can't push; the apply run can push only to
+   `footing/…` branches, never to a protected branch (Sand refuses `main`, `master` and the default branch), and
+   can open only draft PRs (Sand refuses merges). A human reviews the draft PR before anyone merges it. Repo
+   content is untrusted: the fixture repo `fixtures/prompt-injection` and its tests show that a draft that writes
+   outside `proposalPaths`, carries a token or names another remote is refused.
+4. **Footing holds no person's tokens.** No `/v1/logins`, no `/api/v1/me/model-login`, no contributor GitHub App
+   with user authorization, no stored refresh tokens. The engineer's prerequisites are on the platform: a Sand
+   account with `sand login github-copilot` and `sand login github`, a GitHub connection in Switchboard, and a grant
+   that lets Agent Plane act for them.
+5. **ADR-0017 is superseded.** Footing builds no pi host.
+
+Consequences:
+
+- Draft depends on Agent Plane running a persona **on behalf of a person** (platform R-7, not built): the Sand
+  session is the person's (`x-sand-owner: user:<oid>`, Agent Plane as a person-mode Sand service caller), and the
+  output tools accept that run. Until then the server refuses an on-behalf-of Propose with `unsupported_feature`
+  and the Improve lens says drafts are not available yet; the flow runs end to end against `agent-run-fake` in
+  development and tests.
+- The draft's clone uses the engineer's Git login (open question 37): the engineer must be able to read the repo.
+  Sand S7 (a read-only per-sandbox repo list) would make the draft session read-only by policy as well as by
+  persona.
+- Azure DevOps drafts wait for Sand to push to Azure DevOps for a person; GitHub comes first.
 
 ## Consequences
 
