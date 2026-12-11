@@ -76,12 +76,17 @@ const reader: Turn = (t, input) => {
   };
 };
 
-async function cli(args: string[], script: Turn = reader, suffix = "abc123") {
+const stderr: string[] = [];
+async function cli(args: string[], script: Turn = reader, suffix = "abc123", interrupt?: AbortSignal) {
   const lines: string[] = [];
   let n = 0;
+  stderr.length = 0;
   const code = await main(args, undefined, {
     home,
     harness: harness(script),
+    env: {},
+    stderr: { isTTY: false, write: (t: string) => stderr.push(t) },
+    ...(interrupt ? { interrupt } : {}),
     out: (l) => lines.push(l),
     log: { debug() {}, info() {}, warn: (m) => lines.push(`warn ${m}`), error: (m) => lines.push(`error ${m}`) },
     newRunId: () => `run_t${++n}`,
@@ -134,6 +139,46 @@ describe("footing judge <path>", () => {
     expect(git("status", "--porcelain")).toBe("");
   });
 
+  test("the report folds the judged check in; progress goes to stderr as plain lines", async () => {
+    const { code, text } = await cli(["judge", checkout, "--rejudge", "--out", out]);
+    expect(code).toBe(0);
+    // The deterministic and the judged checks in one report, with the level.
+    expect(text).toMatch(/level/i);
+    expect(text).toContain("agents-md.accurate");
+    expect(text).toContain("agents-md.present");
+    const progress = stderr.join("");
+    expect(progress).toContain("running: reader");
+    expect(progress).toContain("succeeded: reader");
+    expect(progress).not.toContain("\x1b[");
+  });
+
+  test("Ctrl-C cancels the runs: no worktree is left, the check stays unknown, exit 130", async () => {
+    const ctrlC = new AbortController();
+    const lines: string[] = [];
+    const code = await main(["judge", checkout, "--rejudge", "--out", join(root, "judge-cancel")], undefined, {
+      home,
+      env: {},
+      stderr: { isTTY: false, write: () => true },
+      interrupt: ctrlC.signal,
+      out: (l) => lines.push(l),
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      harness: {
+        name: "slow",
+        async turn(t) {
+          ctrlC.abort(); // the developer presses Ctrl-C while the agent works
+          if (!t.signal.aborted) {
+            await new Promise((stopped) => t.signal.addEventListener("abort", stopped, { once: true }));
+          }
+          return { ok: false, text: "", error: "cancelled" };
+        },
+      },
+    });
+    expect(code).toBe(130);
+    expect(lines.join("\n")).toContain("cancelled: every run stopped");
+    expect(lines.join("\n")).toMatch(/unknown\s+agents-md\.accurate/);
+    expect(git("worktree", "list").split("\n")).toHaveLength(1);
+  });
+
   test("the same commit again comes from the cache: no run", async () => {
     turns.length = 0;
     const { code, text } = await cli(["judge", checkout, "--out", out]);
@@ -165,25 +210,36 @@ describe("footing judge <path>", () => {
 
 describe("footing propose <path> --practice", () => {
   const out = join(root, "propose-out");
+  const notes = ["--notes", "Default owner: @contoso/platform"];
 
   test("the author's change becomes one commit on footing/<practice>-<id>; the checkout is not touched", async () => {
     turns.length = 0;
     const author: Turn = (t, input) => {
-      expect(input).toMatchObject({ topic: "codeowners", ref: head });
+      expect(input).toMatchObject({ topic: "codeowners", ref: head, notes: "Default owner: @contoso/platform" });
       expect((input.checks as { checkId: string }[]).length).toBeGreaterThan(0);
+      expect(t.prompt).toContain("The only files this change may create or replace: `.github/CODEOWNERS`.");
       mkdirSync(join(t.cwd, "repo", ".github"), { recursive: true });
-      writeFileSync(join(t.cwd, "repo", ".github", "CODEOWNERS"), "* @TODO-owner\n");
+      writeFileSync(join(t.cwd, "repo", ".github", "CODEOWNERS"), "* @contoso/platform\n");
       writeFileSync(join(t.cwd, "repo", "scratch.tmp"), "notes");
+      writeFileSync(join(t.cwd, "repo", "README.md"), "# listed, but not in proposalPaths\n");
       return {
         title: "Add a CODEOWNERS file",
-        explanation: "Reviews need an owner; the owner is left as a TODO.",
-        files: [{ path: ".github/CODEOWNERS", reason: "names the reviewers" }],
-        stillToDo: ["Replace @TODO-owner with the owning team."],
+        explanation: "Reviews need an owner.",
+        files: [
+          { path: ".github/CODEOWNERS", reason: "names the reviewers" },
+          { path: "README.md", reason: "not allowed" },
+        ],
+        stillToDo: ["Name owners for the docs."],
       };
     };
-    const { code, text } = await cli(["propose", checkout, "--practice", "codeowners", "--out", out], author);
+    const patch = join(root, "codeowners.patch");
+    const { code, text } = await cli(
+      ["propose", checkout, "--practice", "codeowners", ...notes, "--out", out, "--patch", patch],
+      author,
+    );
     expect(text).toContain("branch: footing/codeowners-abc123");
-    expect(text).toContain("left out (changed, but not in the agent's files): scratch.tmp");
+    expect(text).toContain("left out: scratch.tmp (not in proposalPaths)");
+    expect(text).toContain("left out: README.md (not in proposalPaths)");
     expect(code).toBe(0);
     expect(turns[0]?.permissions.write).toBe(true);
     expect(git("rev-parse", "HEAD")).toBe(head);
@@ -194,12 +250,104 @@ describe("footing propose <path> --practice", () => {
       "Add a CODEOWNERS file\n\n.github/CODEOWNERS",
     );
     expect(git("log", "-1", "--format=%b", "footing/codeowners-abc123")).toContain("Generated-by: footing-proposer");
-    expect(readFileSync(join(out, "proposal.md"), "utf8")).toContain("- [ ] Replace @TODO-owner");
+    expect(readFileSync(join(out, "proposal.md"), "utf8")).toContain("- [ ] Name owners for the docs.");
+    // --patch: the commit as `git format-patch`; an existing file is not overwritten.
+    expect(readFileSync(patch, "utf8")).toContain("+* @contoso/platform");
+    const again = await cli(
+      ["propose", checkout, "--practice", "codeowners", ...notes, "--patch", patch],
+      author,
+      "x1",
+    );
+    expect(again.code).toBe(2);
+    expect(again.text).toContain("the file exists");
+  });
+
+  test("codeowners needs --notes that name the default owner", async () => {
+    turns.length = 0;
+    const none = await cli(["propose", checkout, "--practice", "codeowners"]);
+    expect(none.code).toBe(2);
+    expect(none.text).toContain("needs your input: --notes");
+    const vague = await cli(["propose", checkout, "--practice", "codeowners", "--notes", "the platform team"]);
+    expect(vague.code).toBe(2);
+    expect(vague.text).toContain("must name the default owner");
+    expect(turns).toHaveLength(0);
+  });
+
+  test("a CODEOWNERS with owners not from --notes is not committed", async () => {
+    const r = await cli(
+      ["propose", checkout, "--practice", "codeowners", ...notes, "--out", out],
+      (t) => {
+        mkdirSync(join(t.cwd, "repo", ".github"), { recursive: true });
+        writeFileSync(join(t.cwd, "repo", ".github", "CODEOWNERS"), "* @contoso/platform\n/docs/ @someone-else\n");
+        return { title: "Proposal", explanation: "Explained.", files: [{ path: ".github/CODEOWNERS", reason: "r" }] };
+      },
+      "own001",
+    );
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("rejected: CODEOWNERS: @someone-else not in --notes or the CODEOWNERS at HEAD");
+    expect(git("branch", "--list", "footing/codeowners-own001")).toBe("");
+  });
+
+  test("text checks: a file without a final new line or with control characters is not committed", async () => {
+    for (const [suffix, text, why] of [
+      ["txt001", "# Agents\n\nBuild: `bun install`.", "no new line at the end"],
+      ["txt002", "# Agents\u0007\n", "control characters"],
+    ] as const) {
+      const r = await cli(
+        ["propose", checkout, "--practice", "agents-md", "--force", "--out", out],
+        (t) => {
+          writeFileSync(join(t.cwd, "repo", "AGENTS.md"), text);
+          return { title: "Proposal", explanation: "Explained.", files: [{ path: "AGENTS.md", reason: "r" }] };
+        },
+        suffix,
+      );
+      expect(r.code).toBe(1);
+      expect(r.text).toContain(`rejected: AGENTS.md: ${why}`);
+      expect(git("branch", "--list", `footing/agents-md-${suffix}`)).toBe("");
+    }
+  });
+
+  test("--runner docker: the copy is read-only, the agent gives the text and Footing writes it", async () => {
+    turns.length = 0;
+    const r = await cli(
+      ["propose", checkout, "--practice", "agents-md", "--force", "--runner", "docker", "--out", out],
+      (t) => {
+        expect(t.prompt).toContain("Your copy is read-only");
+        return {
+          title: "Name the lint command",
+          explanation: "AGENTS.md now names the lint command.",
+          files: [
+            {
+              path: "./AGENTS.md",
+              reason: "the lint command",
+              content: "# Agents\n\nBuild: `bun install`. Test: `bun test`. Lint: `bun run lint`.\n",
+            },
+            { path: "evil.sh", reason: "not allowed", content: "rm -rf /\n" },
+          ],
+        };
+      },
+      "dock01",
+    );
+    expect(r.text).toContain("branch: footing/agents-md-dock01");
+    expect(r.code).toBe(0);
+    expect(turns[0]?.permissions.write).toBe(false);
+    expect(git("show", "--name-only", "--format=%s", "footing/agents-md-dock01")).toBe(
+      "Name the lint command\n\nAGENTS.md",
+    );
+    expect(git("show", "footing/agents-md-dock01:AGENTS.md")).toContain("Lint: `bun run lint`.");
+  });
+
+  test("a practice without proposalPaths is refused before any run", async () => {
+    turns.length = 0;
+    const r = await cli(["propose", checkout, "--practice", "automated-gates"]);
+    expect(r.code).toBe(2);
+    expect(r.text).toContain("has no proposalPaths");
+    expect(turns).toHaveLength(0);
   });
 
   test("no change: no branch", async () => {
     const r = await cli(
-      ["propose", checkout, "--practice", "codeowners", "--force", "--out", out],
+      ["propose", checkout, "--practice", "codeowners", ...notes, "--force", "--out", out],
       () => ({ title: "Nothing to do", explanation: "Already fine.", files: [] }),
       "def456",
     );
@@ -210,7 +358,7 @@ describe("footing propose <path> --practice", () => {
 
   test("a run that does not finish leaves no branch", async () => {
     const r = await cli(
-      ["propose", checkout, "--practice", "codeowners", "--out", out],
+      ["propose", checkout, "--practice", "codeowners", ...notes, "--out", out],
       (t) => {
         writeFileSync(join(t.cwd, "repo", "half.txt"), "x");
         return {};
@@ -226,5 +374,72 @@ describe("footing propose <path> --practice", () => {
     const r = await cli(["propose", checkout]);
     expect(r.code).toBe(2);
     expect(r.text).toContain("propose needs --practice");
+  });
+});
+
+describe("footing doctor and login: both runners", () => {
+  const fakeExec = async (cmd: string[]) =>
+    cmd[0] === "git"
+      ? { code: 0, stdout: "git version 2.47.0\n", stderr: "" }
+      : cmd[0] === "fake-copilot"
+        ? { code: 0, stdout: "GitHub Copilot CLI 1.0.125\n", stderr: "" }
+        : { code: 1, stdout: "", stderr: "not signed in" };
+  const fakeDocker =
+    (volume: boolean, calls: string[][] = []) =>
+    async (args: string[]) => {
+      calls.push(args);
+      if (args[0] === "version") return { code: 0, stdout: "29.1.0 linux/amd64\n", stderr: "" };
+      if (args[0] === "volume") return { code: volume ? 0 : 1, stdout: "", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    };
+
+  async function doctor(args: string[], env: Record<string, string>, volume: boolean) {
+    const lines: string[] = [];
+    const code = await main(["doctor", "--copilot", "fake-copilot", ...args], undefined, {
+      home,
+      env,
+      exec: fakeExec,
+      docker: fakeDocker(volume),
+      out: (l) => lines.push(l),
+    });
+    return { code, text: lines.join("\n") };
+  }
+
+  test("the worktree runner is ready; the docker runner is checked too and suggested", async () => {
+    const r = await doctor([], {}, true);
+    expect(r.text).toContain("ok    copilot");
+    expect(r.text).toContain("ok    docker         engine 29.1.0 linux/amd64");
+    expect(r.text).toContain("footing-copilot-auth");
+    expect(r.text).toContain("ready (runner worktree)");
+    expect(r.text).toContain("tip: --runner docker");
+    expect(r.code).toBe(0);
+  });
+
+  test("--runner docker without a login is not ready; a token in the environment is, and is never shown", async () => {
+    const none = await doctor(["--runner", "docker"], {}, false);
+    expect(none.code).toBe(1);
+    expect(none.text).toContain("footing login --runner docker");
+    const token = "ghu_doctorTokenValue000000000000000000";
+    const withToken = await doctor(["--runner", "docker"], { COPILOT_GITHUB_TOKEN: token }, false);
+    expect(withToken.code).toBe(0);
+    expect(withToken.text).toContain("COPILOT_GITHUB_TOKEN is set");
+    expect(withToken.text).not.toContain(token);
+  });
+
+  test("login --runner docker: the device-code login in the container, into the volume", async () => {
+    const calls: string[][] = [];
+    const lines: string[] = [];
+    const code = await main(["login", "--runner", "docker", "--host", "https://github.com"], undefined, {
+      home,
+      env: {},
+      docker: fakeDocker(false, calls),
+      out: (l) => lines.push(l),
+    });
+    expect(code).toBe(0);
+    const run = calls.find((c) => c[0] === "run") ?? [];
+    expect(run).toContain("--read-only");
+    expect(run.join(" ")).toContain("type=volume,source=footing-copilot-auth");
+    expect(run.join(" ")).toContain("copilot login --device-code");
+    expect(run).toContain("--host=https://github.com");
   });
 });

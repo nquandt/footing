@@ -1,11 +1,11 @@
 import type { Database } from "bun:sqlite";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { MIGRATIONS } from "./migrations.generated.ts";
 
-export const MIGRATIONS_DIR = join(import.meta.dir, "..", "migrations");
-
-/** Applies forward-only `NNNN_name.sql` migrations in order, each in its own transaction. */
-export function migrate(db: Database, dir: string = MIGRATIONS_DIR): string[] {
+/**
+ * Applies forward-only `NNNN_name.sql` migrations in name order, each in its own transaction. The SQL is embedded
+ * (`bun run embed` from ../migrations), so a compiled binary needs no migrations folder.
+ */
+export function migrate(db: Database, migrations: Record<string, string> = MIGRATIONS): string[] {
   db.run("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
   const applied = new Set(
     db
@@ -13,13 +13,10 @@ export function migrate(db: Database, dir: string = MIGRATIONS_DIR): string[] {
       .all()
       .map((r) => r.name),
   );
-  const files = readdirSync(dir)
-    .filter((f) => /^\d{4}_.+\.sql$/.test(f))
-    .sort();
   const ran: string[] = [];
-  for (const f of files) {
+  for (const f of Object.keys(migrations).sort()) {
     if (applied.has(f)) continue;
-    const sql = readFileSync(join(dir, f), "utf8");
+    const sql = migrations[f] as string;
     db.transaction(() => {
       db.run(sql);
       db.run("INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)", [f, new Date().toISOString()]);

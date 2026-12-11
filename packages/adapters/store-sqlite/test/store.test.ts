@@ -408,3 +408,8 @@ describe("judge tables", () => {
     store.close();
   });
 });
+
+test("the embedded migrations match the migrations folder (bun run embed)", async () => {
+  const { MIGRATIONS_FILE, renderMigrations } = await import("../../../../scripts/embed-cli-assets.ts");
+  expect((await Bun.file(MIGRATIONS_FILE).text()).replaceAll("\r\n", "\n")).toBe(renderMigrations());
+});

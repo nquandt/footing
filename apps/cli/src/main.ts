@@ -34,21 +34,34 @@ Usage:
 
 On this computer, with the GitHub Copilot CLI (no server, no cloud; any git checkout):
   footing judge <path> [--practice <topic>] [--rejudge]
-                                                grade the checkout's last commit with the judge agent; the
-                                                results go to ~/.footing/runs/<repo>/ (or --out <dir>)
-  footing propose <path> --practice <topic> [--notes <text>] [--push] [--pr]
+                                                grade the checkout's last commit with the judge agent (up to
+                                                3 runs at once; Ctrl-C stops them all); prints the report with
+                                                the deterministic and judged checks; the results go to
+                                                ~/.footing/runs/<repo>/ (or --out <dir>) and the local store
+  footing propose <path> --practice <topic> [--notes <text>] [--patch <file>] [--push] [--pr]
                                                 let the author agent make the practice's change on a new
-                                                branch footing/<topic>-<id> (one commit; your checkout is
-                                                not touched); --push pushes it, --pr opens a draft PR (gh)
-  footing doctor [--live]                       check git, gh and the Copilot CLI (--live: one test prompt)
-  footing login                                 sign in to GitHub Copilot (the Copilot CLI's login)
+                                                branch footing/<topic>-<id> (one commit, only the topic's
+                                                proposalPaths; your checkout is not touched); --patch also
+                                                writes it as a patch file; --push pushes it, --pr opens a
+                                                draft PR (gh); some practices need --notes (codeowners: the
+                                                default owner, e.g. --notes "Default owner: @org/team")
+  footing doctor [--live]                       check git, gh, the Copilot CLI and the docker runner
+                                                (--live: one test prompt)
+  footing login [--runner docker [--host <url>]]
+                                                sign in to GitHub Copilot (the Copilot CLI's login; with
+                                                --runner docker: a device-code login kept in a Docker volume)
   footing update [--url <footing address>]      compare with the version of a deployed Footing ($FOOTING_URL);
                                                 its "Install the CLI" page (<address>/cli) installs a new one
+
+Copilot runs from your own login; its inference is hosted by GitHub even when the agent works in a local
+container: use these commands only on repositories your organization's Copilot policy allows.
 
 Options:
   -c, --config <file>   config file (default: $FOOTING_CONFIG or ./footing.config.yaml)
       --db <file>       SQLite file (default: store.path from config, .data/footing.db)
-      --runner <name>   judge/propose: where the agent works: worktree (default; a git worktree here)
+      --runner <name>   judge/propose/login: where the agent works: worktree (default; a git worktree and
+                        the Copilot CLI on this computer) or docker (a hardened local container, the
+                        repository read-only); default: $FOOTING_RUNNER, else worktree
       --model <id>      judge/propose: the Copilot model (default: the Copilot CLI's)
       --copilot <path>  the Copilot CLI (default: $FOOTING_COPILOT, copilot on PATH, gh copilot)
       --agents <dir>    agent definitions from a checkout of the agents repository (default: built in)
@@ -82,6 +95,8 @@ export async function main(
       agents: { type: "string" },
       out: { type: "string" },
       notes: { type: "string" },
+      patch: { type: "string" },
+      host: { type: "string" },
       shell: { type: "boolean" },
       keep: { type: "boolean" },
       push: { type: "boolean" },

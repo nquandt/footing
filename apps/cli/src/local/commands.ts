@@ -1,12 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { type AgentRun, isTerminal } from "@footing/agent-run-contract";
 import {
   type AgentHarness,
+  AUTH_HELP,
+  AUTH_VOLUME,
+  COPILOT_VERSION,
   copilotCliHarness,
+  copilotDockerHarness,
+  type DockerRun,
+  dockerCli,
+  dockerLogin,
+  ensureImage,
+  imageTag,
   type LocalAgentRunClient,
   localAgentRunClient,
+  RUN_TOOLS_JS,
   serveRunTools,
+  TOKEN_ENV,
   type WorkspaceRunner,
 } from "@footing/agent-run-local";
 import { loadConfig } from "@footing/config";
@@ -14,17 +25,21 @@ import type { CheckResult } from "@footing/domain";
 import type { Clock, Logger } from "@footing/ports";
 import { systemClock } from "@footing/ports";
 import { assessPath } from "../assess-local.ts";
+import { reportDetail } from "../report.ts";
 import { consoleLogger, createRuntime, packSources, type Runtime } from "../runtime.ts";
 import { loadLocalAgent, type PackSource } from "./assets.ts";
 import { COPILOT_INSTALL_HINT, copilotVersion, findCopilot } from "./copilot.ts";
 import { footingHome, selfCommand } from "./home.ts";
 import { exec as defaultExec, type Exec, git } from "./proc.ts";
+import { type ProgressStream, runProgress } from "./progress.ts";
+import { allowedPaths, checkCodeowners, checkNotes, checkText, headTree, normalizePath } from "./proposal.ts";
 import { type LocalRepo, localRepo } from "./repo.ts";
 import { worktreeRunner } from "./worktree.ts";
 
 // `footing judge`, `footing propose`, `footing doctor`, `footing login`: the judge and the author on the developer's
 // computer, with the same agent definitions and typed runs as the cloud (docs/specs/local-runs.md, ADR-0022). No
-// Agent Plane, no Footing server, no Azure: a local Agent Run host, a git worktree, and the GitHub Copilot CLI.
+// Agent Plane, no Footing server, no Azure: a local Agent Run host, a git worktree, and the GitHub Copilot CLI, on
+// the computer (`--runner worktree`) or in a local hardened container (`--runner docker`).
 
 /** Test seams of the local commands. */
 export interface LocalOverrides {
@@ -41,6 +56,14 @@ export interface LocalOverrides {
   newRunId?: () => string;
   /** The branch suffix of `propose` (tests). */
   newSuffix?: () => string;
+  /** The docker CLI (tests: a fake). Default: `docker` on PATH. */
+  docker?: DockerRun;
+  /** Where progress goes (default: process.stderr). */
+  stderr?: ProgressStream;
+  /** Ctrl-C (tests: a signal they abort). Default: SIGINT and SIGTERM of this process. */
+  interrupt?: AbortSignal;
+  /** The environment (`FOOTING_RUNNER`, `COPILOT_GITHUB_TOKEN`); default: process.env. */
+  env?: Record<string, string | undefined>;
 }
 
 export interface LocalFlags {
@@ -61,21 +84,53 @@ export interface LocalFlags {
   pr?: boolean;
   live?: boolean;
   verbose?: boolean;
+  patch?: string;
+  "no-branch"?: boolean;
+  host?: string;
 }
 
-export const RUNNERS = ["worktree", "sand"] as const;
+export const RUNNERS = ["worktree", "docker", "sand"] as const;
+export type RunnerName = "worktree" | "docker";
 
-function checkRunner(name: string | undefined): void {
-  const runner = name ?? "worktree";
+/** `--runner`, else `$FOOTING_RUNNER`, else `worktree` (ADR-0022 amendment 1: docker is opt-in). */
+export function runnerName(
+  flag: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): RunnerName {
+  const runner = flag ?? env.FOOTING_RUNNER ?? "worktree";
   if (runner === "sand") {
     throw new Error(
-      "--runner sand is not available yet (ADR-0022: a later step runs the agent in a local Sand sandbox); use --runner worktree",
+      "--runner sand is not available yet (ADR-0022: a later step runs the agent in a local Sand sandbox); use --runner docker or worktree",
     );
   }
-  if (runner !== "worktree") throw new Error(`--runner ${runner}: one of ${RUNNERS.join(", ")}`);
+  if (runner !== "worktree" && runner !== "docker") throw new Error(`--runner ${runner}: one of worktree, docker`);
+  return runner;
+}
+
+/** Calls `fn` once on Ctrl-C (or the test's signal) until the returned function is called. */
+function onInterrupt(o: LocalOverrides, fn: () => void): () => void {
+  if (o.interrupt) {
+    if (o.interrupt.aborted) fn();
+    o.interrupt.addEventListener("abort", fn, { once: true });
+    return () => o.interrupt?.removeEventListener("abort", fn);
+  }
+  let fired = false;
+  const handler = () => {
+    if (fired) return;
+    fired = true;
+    fn();
+  };
+  process.on("SIGINT", handler);
+  process.on("SIGTERM", handler);
+  return () => {
+    process.off("SIGINT", handler);
+    process.off("SIGTERM", handler);
+  };
 }
 
 interface Setup {
+  runner: RunnerName;
+  env: Record<string, string | undefined>;
   run: Exec;
   home: string;
   clock: Clock;
@@ -87,7 +142,8 @@ interface Setup {
 }
 
 async function setup(path: string, flags: LocalFlags, o: LocalOverrides): Promise<Setup> {
-  checkRunner(flags.runner);
+  const env = o.env ?? process.env;
+  const runner = runnerName(flags.runner, env);
   const run = o.exec ?? defaultExec;
   const home = o.home ?? footingHome();
   mkdirSync(home, { recursive: true });
@@ -96,6 +152,8 @@ async function setup(path: string, flags: LocalFlags, o: LocalOverrides): Promis
   const dbPath = flags.db ?? (loaded.file ? undefined : join(home, "footing.db"));
   const repo = await localRepo(run, path);
   return {
+    runner,
+    env,
     run,
     home,
     clock: o.clock ?? systemClock,
@@ -108,6 +166,19 @@ async function setup(path: string, flags: LocalFlags, o: LocalOverrides): Promis
 }
 
 async function harnessFor(s: Setup, flags: LocalFlags, o: LocalOverrides, logDir?: string): Promise<AgentHarness> {
+  if (s.runner === "docker") {
+    const docker = o.docker ?? dockerCli();
+    if (!o.harness) {
+      await ensureImage(docker, { log: s.out });
+      if (!s.env[TOKEN_ENV] && (await docker(["volume", "inspect", AUTH_VOLUME], { timeoutMs: 30_000 })).code !== 0) {
+        throw new Error(`Copilot has no login in the docker runner: ${AUTH_HELP}`);
+      }
+    }
+    return (
+      o.harness ??
+      copilotDockerHarness({ docker, toolsScript: RUN_TOOLS_JS, env: s.env, ...(logDir ? { logDir } : {}) })
+    );
+  }
   if (o.harness) return o.harness;
   const loc = await findCopilot(s.run, flags.copilot ? { flag: flags.copilot } : {});
   if (!loc) throw new Error(`the GitHub Copilot CLI was not found: ${COPILOT_INSTALL_HINT}`);
@@ -130,6 +201,7 @@ function client(
     runTools: (stateDir) => ({ command: self.command, args: [...self.args, "__run-tools", stateDir] }),
     clock: s.clock,
     log: s.log,
+    maxConcurrent: 3,
     ...(flags.model ? { model: flags.model } : {}),
     ...(flags.keep ? { keep: true } : {}),
     ...(o.newRunId ? { newRunId: o.newRunId, newSessionId: o.newRunId } : {}),
@@ -197,11 +269,23 @@ export async function judgeCmd(path: string, flags: LocalFlags, o: LocalOverride
       out: s.out,
     },
   });
+  const progress = runProgress(o.stderr ?? process.stderr);
+  const unsubscribe = local.onChange((runs) => progress.update(runs));
+  let interrupted = false;
+  const release = onInterrupt(o, () => {
+    interrupted = true;
+    progress.stop();
+    s.out("cancelling: stopping the runs and removing their worktrees and containers");
+    void local.cancelAll();
+  });
   try {
     filterJudge(rt, (checkId) => judged.has(checkId));
-    s.out(`judging ${s.repo.root} at ${s.repo.head.slice(0, 7)}${s.repo.branch ? ` (${s.repo.branch})` : ""}`);
+    s.out(
+      `judging ${s.repo.root} at ${s.repo.head.slice(0, 7)}${s.repo.branch ? ` (${s.repo.branch})` : ""} (runner ${s.runner})`,
+    );
     if (s.repo.dirty) s.out("note: uncommitted changes are not judged: the judge grades the last commit");
     const r = await assessPath(rt, s.repo.root, { force: true, rejudge: flags.rejudge });
+    progress.stop();
     const [row] = await rt.store.read.inventory({ connectionId: r.connectionId });
     const results: JudgedLine[] = (row?.assessment?.results ?? [])
       .filter((x) => judged.has(x.checkId))
@@ -217,6 +301,7 @@ export async function judgeCmd(path: string, flags: LocalFlags, o: LocalOverride
       JSON.stringify(
         {
           repo: { path: s.repo.root, url: s.repo.url, branch: s.repo.branch, commit: s.repo.head },
+          runner: s.runner,
           assessment: row?.assessment ?? null,
           judged: results,
         },
@@ -226,16 +311,35 @@ export async function judgeCmd(path: string, flags: LocalFlags, o: LocalOverride
     );
     writeFileSync(join(outDir, "runs.json"), JSON.stringify(runs, null, 2));
     writeFileSync(join(outDir, "judge.md"), judgeMarkdown(s.repo, results, runs));
+    // One report: the deterministic and the judged checks, the score and the level, as `footing report` shows it.
+    if (row) {
+      s.out("");
+      s.out(reportDetail(row));
+    }
     s.out("");
     for (const line of judgeSummary(results)) s.out(line);
     s.out("");
     s.out(
-      `runs: ${runs.length}${runs.length ? ` (${runs.map(runLine).join("; ")})` : " (all from the cache: --rejudge to judge again)"}`,
+      `runs: ${runs.length}${
+        runs.length
+          ? ` (${runs.map(runLine).join("; ")})`
+          : results.every((x) => x.status === "not_applicable")
+            ? " (no judged check applies yet)"
+            : " (all from the cache: --rejudge to judge again)"
+      }`,
     );
-    s.out(`saved: ${outDir}`);
+    s.out(`saved: ${outDir}; the store: footing report${s.dbPath ? ` --db ${s.dbPath}` : ""}`);
+    if (interrupted) {
+      s.out("cancelled: every run stopped; the checks it did not grade stay unknown");
+      return 130;
+    }
     const failed = results.some((x) => x.status === "unknown" && x.reason !== "judge_not_run");
     return failed || r.code !== 0 ? 1 : 0;
   } finally {
+    release();
+    unsubscribe();
+    progress.stop();
+    await local.cancelAll();
     rt.store.close();
   }
 }
@@ -317,8 +421,26 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   }
   const checks = topicChecks(s.packs, topic);
   const source = s.packs.find((p) => p.pack.topics[topic]);
-  if (!source) {
+  const topicDef = source?.pack.topics[topic];
+  if (!source || !topicDef) {
     s.out(`unknown practice "${topic}": one of ${knownTopics(s.packs).join(", ")}`);
+    return 2;
+  }
+  let allowed: string[];
+  try {
+    allowed = allowedPaths(topicDef, await headTree(s.run, s.repo.root, s.repo.head));
+  } catch (err) {
+    s.out(`no proposal: ${err instanceof Error ? err.message : String(err)}`);
+    return 2;
+  }
+  const notesProblem = checkNotes(topicDef, flags.notes);
+  if (notesProblem) {
+    s.out(notesProblem);
+    return 2;
+  }
+  const patchFile = flags.patch ? resolve(flags.patch) : undefined;
+  if (patchFile && existsSync(patchFile)) {
+    s.out(`--patch ${flags.patch}: the file exists; Footing does not overwrite it`);
     return 2;
   }
   if (flags.pr && !flags.push) flags.push = true;
@@ -360,16 +482,26 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   let keepBranch = false;
   const outDir = flags.out ?? join(s.home, "runs", slug(s.repo), `${stamp(s.clock)}-propose-${topic}`);
   mkdirSync(outDir, { recursive: true });
+  const readOnly = s.runner === "docker";
+  let local: LocalAgentRunClient | undefined;
+  const release = onInterrupt(o, () => {
+    s.out("cancelling: stopping the run and removing its worktree and container");
+    void local?.cancelAll();
+  });
   try {
     const harness = await harnessFor(s, flags, o, flags.keep ? outDir : undefined);
+    // The folders of the allowed files exist (Copilot's create tool does not make a folder).
+    if (!readOnly) for (const p of allowed) mkdirSync(dirname(join(repoDir, p)), { recursive: true });
     const runner = worktreeRunner({
       run: s.run,
       repoRoot: s.repo.root,
       packs: s.packs,
       shell: Boolean(flags.shell),
       existing: work,
+      readOnly,
+      allowedPaths: allowed,
     });
-    const local = client(s, harness, runner, flags, o);
+    local = client(s, harness, runner, flags, o);
     const pack = source.pack.manifest.metadata;
     const input = {
       rulePackId: `${pack.id}@${pack.version}`,
@@ -381,7 +513,9 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       ...(suggestions.length ? { suggestions } : {}),
       ...(flags.notes ? { notes: flags.notes.slice(0, 2000) } : {}),
     };
-    s.out(`proposing ${topic} for ${s.repo.root} from ${s.repo.head.slice(0, 7)} on ${branch}`);
+    s.out(
+      `proposing ${topic} for ${s.repo.root} from ${s.repo.head.slice(0, 7)} on ${branch} (runner ${s.runner}; files: ${allowed.join(", ")})`,
+    );
     const { run: submitted } = await local.submit(
       {
         agent: "footing",
@@ -398,37 +532,62 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       run = (await local.get(run.id)).run;
     }
     writeFileSync(join(outDir, "run.json"), JSON.stringify(run, null, 2));
-    const out = run.outputs as Partial<Proposal>;
-    const changed = (await git(s.run, repoDir, ["status", "--porcelain"])).length > 0;
-    if (!changed) {
-      s.out(`no change: ${run.status}${run.error ? ` (${run.error.code}: ${run.error.message})` : ""}`);
-      if (typeof out.explanation === "string") s.out(out.explanation);
-      return run.status === "succeeded" ? 0 : 1;
-    }
+    const out = run.outputs as Partial<Omit<Proposal, "files">> & {
+      files?: { path: string; reason: string; content?: string }[];
+    };
     if (run.status !== "succeeded") {
       s.out(
         `the agent did not finish (${run.status}${run.error ? `: ${run.error.code} ${run.error.message}` : ""}): no commit`,
       );
-      return 1;
+      return run.status === "cancelled" ? 130 : 1;
+    }
+    const files = (out.files ?? []).map((f) => ({ ...f, path: normalizePath(f.path) }));
+    const allowedSet = new Set(allowed);
+    // A file's `content`, when given, is its new text (the docker runner's copy is read-only, and an agent that
+    // could not write a file may give it too): Footing writes the allowed ones.
+    for (const f of files) {
+      if (typeof f.content !== "string" || !allowedSet.has(f.path)) continue;
+      mkdirSync(dirname(join(repoDir, f.path)), { recursive: true });
+      writeFileSync(join(repoDir, f.path), f.content);
     }
     const proposal: Proposal = {
       branch,
       base: s.repo.head,
       title: out.title ?? `Adopt ${topic}`,
       explanation: out.explanation ?? "",
-      files: out.files ?? [],
+      files: files.map(({ path, reason }) => ({ path, reason })),
       stillToDo: out.stillToDo ?? [],
     };
-    // Only the files the agent lists in `files` are committed: a scratch file it made and did not list is left out.
+    // Committed: the files the agent changed AND listed AND the topic's proposalPaths allow; nothing else.
     await git(s.run, repoDir, ["add", "-A"]);
-    const touched = (await git(s.run, repoDir, ["diff", "--cached", "--name-only"])).split("\n").filter(Boolean);
-    const listed = new Set(proposal.files.map((f) => f.path.replaceAll("\\", "/").replace(/^\.\//, "")));
-    const unlisted = touched.filter((p) => !listed.has(p));
-    if (unlisted.length) await git(s.run, repoDir, ["reset", "-q", "--", ...unlisted]);
-    if (unlisted.length === touched.length) {
-      s.out(`no commit: the agent listed none of the files it changed (${touched.join(", ")})`);
+    const touched = (await git(s.run, repoDir, ["diff", "--cached", "--name-only", "--no-renames"]))
+      .split("\n")
+      .filter(Boolean);
+    if (!touched.length) {
+      s.out(`no change${files.length ? ` (the agent listed ${files.map((f) => f.path).join(", ")})` : ""}`);
+      if (proposal.explanation) s.out(proposal.explanation);
+      return 0;
+    }
+    const listed = new Set(proposal.files.map((f) => f.path));
+    const keep = touched.filter((p) => listed.has(p) && allowedSet.has(p));
+    const leftOut = touched.filter((p) => !keep.includes(p));
+    if (leftOut.length) await git(s.run, repoDir, ["reset", "-q", "--", ...leftOut]);
+    for (const p of leftOut) {
+      s.out(`left out: ${p} (${allowedSet.has(p) ? "changed, but not in the agent's files" : "not in proposalPaths"})`);
+    }
+    if (!keep.length) {
+      s.out(
+        `no commit: none of the changed files is both listed by the agent and in proposalPaths (${allowed.join(", ")})`,
+      );
       return 1;
     }
+    const problems = await checkStaged(s, repoDir, keep, topic, flags.notes ?? "");
+    if (problems.length) {
+      for (const p of problems) s.out(`rejected: ${p}`);
+      s.out("no commit: the proposal failed its checks");
+      return 1;
+    }
+    proposal.files = proposal.files.filter((f) => keep.includes(f.path));
     const message = [
       proposal.title,
       "",
@@ -448,8 +607,13 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     s.out(`title:  ${proposal.title}`);
     s.out(stat);
     for (const f of proposal.files) s.out(`  ${f.path}: ${f.reason}`);
-    if (unlisted.length) s.out(`left out (changed, but not in the agent's files): ${unlisted.join(", ")}`);
     for (const t of proposal.stillToDo) s.out(`still to do: ${t}`);
+    if (patchFile) {
+      const r = await s.run(["git", "format-patch", "-1", "--stdout", branch], { cwd: s.repo.root });
+      if (r.code !== 0) throw new Error(`git format-patch: ${r.stderr.trim()}`);
+      writeFileSync(patchFile, r.stdout, { flag: "wx" });
+      s.out(`patch: ${patchFile} (git am < it, or git apply)`);
+    }
     s.out(`saved: ${outDir}`);
     if (flags.push) {
       if (!s.repo.remote) {
@@ -464,10 +628,71 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     }
     return 0;
   } finally {
+    release();
+    await local?.cancelAll();
     await git(s.run, s.repo.root, ["worktree", "remove", "--force", repoDir]).catch(() => undefined);
     rmSync(work, { recursive: true, force: true });
     if (!keepBranch) await git(s.run, s.repo.root, ["branch", "-D", branch]).catch(() => undefined);
   }
+}
+
+/**
+ * The checks of the staged proposal before its commit: regular files only (no link, no deletion), text that is
+ * bounded UTF-8 with a final new line, CODEOWNERS owners from `--notes` or HEAD, and the diff applies to HEAD
+ * (`git apply --check` against an index of HEAD).
+ */
+async function checkStaged(
+  s: Setup,
+  repoDir: string,
+  paths: string[],
+  topic: string,
+  notes: string,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const staged = await git(s.run, repoDir, ["ls-files", "-s", "-z", "--", ...paths]);
+  const modes = new Map<string, string>();
+  for (const rec of staged.split("\0")) {
+    const tab = rec.indexOf("\t");
+    if (tab > 0) modes.set(rec.slice(tab + 1), rec.split(" ")[0] ?? "");
+  }
+  for (const p of paths) {
+    const mode = modes.get(p);
+    if (!mode) {
+      problems.push(`${p}: deleted (a proposal creates or replaces files, it does not delete them)`);
+      continue;
+    }
+    if (mode !== "100644" && mode !== "100755") {
+      problems.push(`${p}: not a regular file (mode ${mode})`);
+      continue;
+    }
+    const bytes = new Uint8Array(readFileSync(join(repoDir, p)));
+    const bad = checkText(p, bytes);
+    if (bad) problems.push(bad);
+    else if (topic === "codeowners") {
+      const before = await s.run(["git", "show", `${s.repo.head}:${p}`], { cwd: repoDir });
+      const owners = checkCodeowners(new TextDecoder().decode(bytes), before.code === 0 ? before.stdout : "", notes);
+      if (owners) problems.push(owners);
+    }
+  }
+  if (problems.length) return problems;
+  const diff = await s.run(["git", "diff", "--cached", "--binary", "--no-renames", s.repo.head, "--", ...paths], {
+    cwd: repoDir,
+  });
+  if (diff.code !== 0) return [`git diff: ${diff.stderr.trim()}`];
+  const scratch = mkdtempSync(join(s.home, "work", "check-"));
+  try {
+    const patch = join(scratch, "proposal.patch");
+    writeFileSync(patch, diff.stdout);
+    const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
+    const read = await s.run(["git", "read-tree", s.repo.head], { cwd: repoDir, env });
+    const apply =
+      read.code === 0 ? await s.run(["git", "apply", "--check", "--cached", patch], { cwd: repoDir, env }) : read;
+    if (apply.code !== 0)
+      problems.push(`the diff does not apply to ${s.repo.head.slice(0, 7)}: ${apply.stderr.trim()}`);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  return problems;
 }
 
 async function openPr(s: Setup, p: Proposal, outDir: string): Promise<number> {
@@ -572,13 +797,87 @@ export async function doctorCmd(flags: LocalFlags, o: LocalOverrides = {}): Prom
       );
     } else if (v) line(null, "copilot login", "not tested (--live sends one test prompt, one premium request)");
   }
-  out(bad ? `${bad} problem(s)` : "ready: footing judge <path>, footing propose <path> --practice <topic>");
-  return bad ? 1 : 0;
+  const docker = await doctorDocker(o, line);
+  const env = o.env ?? process.env;
+  const chosen = (() => {
+    try {
+      return runnerName(flags.runner, env);
+    } catch {
+      return "worktree";
+    }
+  })();
+  const ready = chosen === "docker" ? docker : bad === 0;
+  out(
+    ready
+      ? `ready (runner ${chosen}): footing judge <path>, footing propose <path> --practice <topic>${
+          chosen === "worktree" && docker
+            ? "\n  tip: --runner docker runs Copilot in a hardened container instead of on this computer"
+            : ""
+        }`
+      : `${bad} problem(s) for runner ${chosen}`,
+  );
+  return ready ? 0 : 1;
+}
+
+/** The docker runner: the engine answers, the image, the credentials. True when it is ready. */
+async function doctorDocker(
+  o: LocalOverrides,
+  line: (ok: boolean | null, what: string, detail: string) => void,
+): Promise<boolean> {
+  const docker = o.docker ?? dockerCli();
+  const env = o.env ?? process.env;
+  const v = await docker(["version", "--format", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"], {
+    timeoutMs: 30_000,
+  });
+  if (v.code !== 0 || v.killed) {
+    line(
+      null,
+      "docker",
+      v.code === 127
+        ? "not found (optional: --runner docker)"
+        : v.killed
+          ? "the engine did not answer in 30 s (optional: --runner docker)"
+          : `the engine does not run (optional: --runner docker): ${v.stderr.trim().split("\n").slice(-1)[0] ?? ""}`,
+    );
+    return false;
+  }
+  const engine = v.stdout.trim();
+  line(true, "docker", `engine ${engine}${engine.includes("linux") ? "" : " (the runner needs Linux containers)"}`);
+  const image = imageTag();
+  const have = await docker(["image", "inspect", "--format", "{{.Id}}", image], { timeoutMs: 30_000 });
+  line(
+    null,
+    "docker image",
+    have.code === 0 ? `${image} (Copilot CLI ${COPILOT_VERSION})` : `${image} not built yet: the first run builds it`,
+  );
+  const token = Boolean(env[TOKEN_ENV]);
+  const vol = token ? null : await docker(["volume", "inspect", AUTH_VOLUME], { timeoutMs: 30_000 });
+  const authed = token || vol?.code === 0;
+  line(
+    authed ? true : null,
+    "docker login",
+    token
+      ? `${TOKEN_ENV} is set (passed to the container by name)`
+      : authed
+        ? `the volume ${AUTH_VOLUME} (from footing login --runner docker)`
+        : `none: ${AUTH_HELP}`,
+  );
+  return engine.includes("linux") && authed;
 }
 
 export async function loginCmd(flags: LocalFlags, o: LocalOverrides = {}): Promise<number> {
   const run = o.exec ?? defaultExec;
   const out = o.out ?? ((line: string) => process.stdout.write(`${line}\n`));
+  if (runnerName(flags.runner, o.env ?? process.env) === "docker") {
+    const docker = o.docker ?? dockerCli();
+    await ensureImage(docker, { log: out });
+    out(
+      `signing in to GitHub Copilot for the docker runner (a device code; the login is kept in the Docker volume ${AUTH_VOLUME} only)`,
+    );
+    const code = await dockerLogin(docker, flags.host ? { host: flags.host } : {});
+    if (code !== 0) out(`the login did not finish (exit ${code})`);
+    return code === 0 ? 0 : 1;
+  }
   const loc = await findCopilot(run, flags.copilot ? { flag: flags.copilot } : {});
   if (!loc) {
     out(`the GitHub Copilot CLI was not found: ${COPILOT_INSTALL_HINT}`);

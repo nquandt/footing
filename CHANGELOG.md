@@ -5,6 +5,26 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- CLI: `--runner docker` for `footing judge`/`propose` ([ADR-0022 amendment 1](docs/adr/0022-local-judge-and-propose.md#amendment-1-2026-12-11-a-docker-runner-proposal-paths-notes-judge-concurrency);
+  [local runs](docs/specs/local-runs.md#runner-docker)): Copilot in a hardened local container (`--read-only`,
+  `--cap-drop=ALL`, `no-new-privileges`, `--pull=never`, a tmpfs `/tmp`, no logs, a kill timeout), from an image
+  built once from an embedded Dockerfile (base by digest, Copilot CLI 1.0.125). The repository is mounted
+  read-only; the output tools run inside as an embedded Node script, so runs stay typed; the prompt goes on stdin;
+  the container is removed on failure, cancel and the end. Credentials: `footing login --runner docker` (device
+  code, into the volume `footing-copilot-auth`) or `COPILOT_GITHUB_TOKEN` passed by name; tokens are redacted from
+  errors. `worktree` stays the default (`FOOTING_RUNNER` to change it); `footing doctor` checks both runners.
+- CLI: `footing propose` commits only a topic's new `proposalPaths` (refused without them; no `.`/`..`/`.git`
+  parts, regular files only, no case-only clash with HEAD), after text checks (64 KiB, UTF-8, no control
+  characters, a final new line) and `git apply --check` against HEAD. `remedy: draft-with-input` needs `--notes`;
+  for `codeowners` they must name the default owner, and every owner must come from them or the existing
+  CODEOWNERS. `--patch <file>` writes the commit as a patch too. The `author` output has an optional
+  `files[].content` (a file's text, for a read-only copy).
+- CLI: `footing judge` runs at most 3 runs at once, shows progress on stderr, cancels cleanly on Ctrl-C (exit 130,
+  no worktree or container left), and prints the full report (deterministic and judged checks, level).
+- Rule pack `footing-core` 0.3.0-draft.2: `proposalPaths` for `agents-md` and `codeowners`; `codeowners` is
+  `draft-with-input`; new skills `agents-md-author` and `codeowners-author`.
+- Fix: the compiled CLI opens its store (the SQL migrations are embedded, `migrations.generated.ts`); before, a
+  standalone `footing judge` failed with "no such file ... migrations".
 - The CLI release ([deploy](docs/deploy.md#the-cli-release)): a release builds standalone `footing` programs for
   windows-x64, linux-x64, darwin-arm64 and darwin-x64 (`scripts/build-cli.ts`, `bun build --compile --target`, with
   `SHA256SUMS` and `manifest.json`). The release workflow's new job `cli` (after `image`, before `deploy`) uploads them

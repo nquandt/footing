@@ -33,11 +33,17 @@ export function copilotEnv(env: Record<string, string | undefined>): Record<stri
   return out;
 }
 
-/** The CLI arguments of one turn (exported for tests). */
-export function copilotArgs(t: HarnessTurn, files: { mcpConfig: string; usage: string }): string[] {
+/**
+ * The CLI arguments of one turn (exported for tests). `promptOnStdin`: the prompt is piped on stdin, not given as
+ * `-p` (the `docker` harness: no prompt in process arguments or container metadata).
+ */
+export function copilotArgs(
+  t: HarnessTurn,
+  files: { mcpConfig: string; usage: string },
+  opts: { promptOnStdin?: boolean; secretEnvVars?: string[] } = {},
+): string[] {
   const args = [
-    "-p",
-    t.prompt,
+    ...(opts.promptOnStdin ? [] : ["-p", t.prompt]),
     "--session-id",
     t.sessionId,
     "--output-format",
@@ -57,6 +63,7 @@ export function copilotArgs(t: HarnessTurn, files: { mcpConfig: string; usage: s
   if (t.permissions.shell) args.push("--allow-tool", "shell");
   args.push("--deny-tool", "shell(git push)", "--deny-tool", "shell(git commit)", "--deny-tool", "shell(gh)");
   if (t.model) args.push("--model", t.model);
+  if (opts.secretEnvVars?.length) args.push(`--secret-env-vars=${opts.secretEnvVars.join(",")}`);
   return args;
 }
 
