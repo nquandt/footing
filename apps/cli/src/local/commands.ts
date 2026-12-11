@@ -32,7 +32,15 @@ import { COPILOT_INSTALL_HINT, copilotVersion, findCopilot } from "./copilot.ts"
 import { footingHome, selfCommand } from "./home.ts";
 import { exec as defaultExec, type Exec, git } from "./proc.ts";
 import { type ProgressStream, runProgress } from "./progress.ts";
-import { allowedPaths, checkCodeowners, checkNotes, checkText, headTree, normalizePath } from "./proposal.ts";
+import {
+  allowedPaths,
+  checkCodeowners,
+  checkNotes,
+  checkSecrets,
+  checkText,
+  headTree,
+  normalizePath,
+} from "./proposal.ts";
 import { type LocalRepo, localRepo } from "./repo.ts";
 import { worktreeRunner } from "./worktree.ts";
 
@@ -666,7 +674,7 @@ async function checkStaged(
       continue;
     }
     const bytes = new Uint8Array(readFileSync(join(repoDir, p)));
-    const bad = checkText(p, bytes);
+    const bad = checkText(p, bytes) ?? checkSecrets(p, new TextDecoder().decode(bytes));
     if (bad) problems.push(bad);
     else if (topic === "codeowners") {
       const before = await s.run(["git", "show", `${s.repo.head}:${p}`], { cwd: repoDir });

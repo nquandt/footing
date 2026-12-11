@@ -6,6 +6,8 @@ export interface TreeEntry {
   type: "blob" | "tree";
   size?: number;
   sha?: string;
+  /** Git's mode (`100644`, `100755`, `120000` symlink, `040000` tree) when the source gives it. */
+  mode?: string;
 }
 
 /** docs/specs/facts.md#producers */
