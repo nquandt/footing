@@ -5,6 +5,11 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.5.0 (2026-12-11)
+
+The `footing` CLI on the developer's computer: `judge` and `propose` with the worktree or Docker runner, and the CLI
+release served by the deployment (install page, download tickets, `footing update`).
+
 - CLI: `--runner docker` for `footing judge`/`propose` ([ADR-0022 amendment 1](docs/adr/0022-local-judge-and-propose.md#amendment-1-2026-12-11-a-docker-runner-proposal-paths-notes-judge-concurrency);
   [local runs](docs/specs/local-runs.md#runner-docker)): Copilot in a hardened local container (`--read-only`,
   `--cap-drop=ALL`, `no-new-privileges`, `--pull=never`, a tmpfs `/tmp`, no logs, a kill timeout), from an image
