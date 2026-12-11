@@ -110,8 +110,8 @@ a Judge run creates no `agent_runs` row.
 
 **Repository access.** The `footing` agent's identity clones every repository it judges, so it needs **read access to
 every judged repository, on GitHub and on Azure DevOps** (and to the rule-pack repository, `agent.judge.rulePacks.repo`), and **the Sand
-repository list must include those orgs**. For testing it is `footing-id`, the Footing service's own identity (owner
-decision 2026-12-09; a config value a deployment can split later). A repo the agent cannot clone fails the run, and
+repository list must include those orgs**. For testing it is `footing-id`, the Footing service's own identity (decided
+2026-12-09; a config value a deployment can split later). A repo the agent cannot clone fails the run, and
 its checks read `unknown`. Local checkouts (`file://` URLs) cannot be judged by a remote host.
 
 ### Webhooks
@@ -122,7 +122,7 @@ Entra bearer token from its managed identity** for the audience registered with 
 `api://<clientId>`), and with Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`:
 `v1,` + base64 HMAC-SHA256 of `id.timestamp.body`, when the callback host has a `whsec_` secret).
 
-**No open path** (owner decision 2026-12-09): `/hooks/*` is behind Easy Auth like every path but `/healthz` and `/v1/version`; nothing
+**No open path** (decided 2026-12-09): `/hooks/*` is behind Easy Auth like every path but `/healthz` and `/v1/version`; nothing
 is excluded and no ingress is opened. Easy Auth validates the token (issuer, audience, and `allowedApplications` when
 set) and puts its claims in `X-MS-CLIENT-PRINCIPAL`; the server checks them again.
 

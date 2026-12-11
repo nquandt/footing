@@ -9,14 +9,14 @@ maintainers:
   groups: ["<maintainers group object ID>"]                  # the Entra object ID of the maintainers' group
 invoke:
   # The Footing service calls /v1/runs as itself: its managed identity footing-id.
-  services: ["16606612-91eb-4026-bd8b-098176f98601"]         # footing-id (client ID)
+  services: ["<footing-id client ID>"]   # footing-id (client ID)
 visibility: team
 environments:
   dev:
-    # Owner decision 2026-12-09: for testing, the agent runs as the Footing service's own identity, footing-id,
+    # Decided 2026-12-09: for testing, the agent runs as the Footing service's own identity, footing-id,
     # because no more identities can be added to the ADO org. This is a config value: a deployment can give the agent
     # its own identity later (e.g. a team's shared identity), with no change to Footing or to the personas.
-    entraAgentId: "16606612-91eb-4026-bd8b-098176f98601"   # footing-id
+    entraAgentId: "<footing-id client ID>"   # footing-id
     sandIdentity: footing                                    # SAND_IDENTITIES entry and agentHost.identities in Sand
     # Sand 0.23.0 denies every sandbox a token for Agent Plane's audience (tokenAudienceDeny), so a footing sandbox
     # cannot start runs as the Footing service.
