@@ -3,7 +3,9 @@
 Footing's releases. A release is a tag `v<version>` (the version in `package.json`); the POC deploys it
 ([deploy](docs/deploy.md#the-poc)). Rule packs have their own tags, `rulepacks/<id>/v<version>`.
 
-## Unreleased
+## 0.3.0 (2026-12-10)
+
+The first release from the public repository: access by app role only, and fixes from a security review.
 
 ### Security
 
