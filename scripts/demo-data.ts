@@ -462,6 +462,94 @@ async function main() {
       if (r.ok) await u.suggestions.put(r.suggestion);
     }
   });
+  await store.tx(async (u) => {
+    const statuses = ["ready", "pr_open", "failed", "invalid", "drafting"] as const;
+    const demoIds = [
+      "demo-proposal-ready",
+      "demo-proposal-pr-open",
+      "demo-proposal-failed",
+      "demo-proposal-invalid",
+      "demo-proposal-drafting",
+    ];
+    const draftable = Object.values(pack.topics).filter(
+      (topic) => topic.proposalPaths?.length && ["draft", "draft-with-input"].includes(topic.remedy),
+    );
+    const topicIds = new Set(draftable.map((topic) => topic.id));
+    const candidates = (await u.suggestions.list({ states: ["open"] })).filter((suggestion) =>
+      topicIds.has(suggestion.topicId),
+    );
+    if (draftable.length === 0) return;
+    const repos = await u.repos.list();
+    for (const [index, status] of statuses.entries()) {
+      const suggestion = candidates[index];
+      const repo = suggestion ? repos.find((item) => item.id === suggestion.repoId) : repos[index];
+      const topicId = suggestion?.topicId ?? draftable[index % draftable.length]?.id;
+      if (!repo || !topicId) continue;
+      const id = demoIds[index] as string;
+      const at = new Date(today.getTime() - index * 3_600_000).toISOString();
+      const path =
+        topicId === "codeowners"
+          ? ".github/CODEOWNERS"
+          : topicId === "architecture-docs"
+            ? "docs/architecture.md"
+            : "AGENTS.md";
+      const after = "# Repository guidance\n\nDocument the practice and the expected owner.\n";
+      const file = {
+        path,
+        reason: "Adds a small, reviewable example for this practice.",
+        before: null,
+        after,
+        diff: `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,3 @@\n+# Repository guidance\n+\n+Document the practice and the expected owner.\n`,
+        added: 3,
+        removed: 0,
+      };
+      await u.proposals.put({
+        id,
+        repoId: repo.id,
+        topicId,
+        suggestionId: suggestion?.id ?? null,
+        rulePackId: `${pack.manifest.metadata.id}@${pack.manifest.metadata.version}`,
+        requestedBy: "admin",
+        requestedByName: "Alex · admin",
+        owner: { mode: "on-behalf-of", subject: "admin" },
+        status,
+        notes: null,
+        baseBranch: "main",
+        baseRef: "0123456789abcdef0123456789abcdef01234567",
+        definition: "footing-proposer@0.1.0",
+        title: `Demo: ${topicId}`,
+        explanation:
+          "## Summary\n\nA **reviewable** example for the selected practice.\n\nPlease confirm the repository-specific details.",
+        stillToDo: status === "ready" ? ["Confirm the owner and repository-specific guidance."] : [],
+        files: status === "ready" ? [file] : [],
+        leftOut: [],
+        problems: status === "invalid" ? ["The proposed file did not pass the repository validation checks."] : [],
+        error:
+          status === "failed"
+            ? {
+                code: "unsupported_feature",
+                message:
+                  "The agent host can't run a draft as you yet (Agent Plane runs on behalf of a person: platform R-7). Use Download patch or run it locally.",
+              }
+            : null,
+        pr:
+          status === "pr_open"
+            ? {
+                url: `https://github.com/contoso/${repo.name}/pull/7`,
+                number: 7,
+                branch: "agent/footing/demo-pr-open",
+                commit: "abcdef0123456789abcdef0123456789abcdef01",
+                state: "open",
+                checkedAt: at,
+              }
+            : null,
+        createdAt: at,
+        updatedAt: at,
+        expiresAt: new Date(today.getTime() + 14 * 86_400_000).toISOString(),
+      });
+    }
+  });
+
   store.close();
   console.log(
     `demo database: ${dbPath} (${repos.length} repos, ${weeks} weekly runs ending ${today.toISOString().slice(0, 10)})`,
@@ -491,7 +579,7 @@ teams:
     contacts: ["payments-leads@contoso.example"]
   - id: web
     name: Web
-    owners: ["@contoso/web"]
+    drafts: true
     targetLevel: 2
     contacts: ["web-team@contoso.example"]
   - id: platform

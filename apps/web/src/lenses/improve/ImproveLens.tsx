@@ -10,15 +10,14 @@ import {
   useTeams,
   useTopic,
 } from "../../api/client.ts";
+import { DraftAction } from "../../ui/DraftAction.tsx";
 import { fmtAgo } from "../../ui/format.ts";
 import { Markdown } from "../../ui/Markdown.tsx";
 import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { ErrorNote, Loading, NoData } from "../../ui/states.tsx";
 
-// Improve lens (web-ui.md#improve-phase-3): the server's suggestions (opportunities) grouped by topic, the
-// topic's Learn content, and the repos that could adopt it. A contributor can snooze one, say the team won't adopt
-// it (with a reason), take it on, and reopen what was set aside (improve-flow.md step 1). Drafting a change
-// (Propose, build plan F3.3) is not here yet; the button says so.
+// Improve lens: server suggestions grouped by topic, Learn content and repo opportunities. Contributors can change
+// suggestion state and start a server-tracked Draft when the topic is draftable.
 
 const SNOOZE_DAYS = 30;
 const SET_ASIDE = new Set(["snoozed", "wont_adopt", "declined"]);
@@ -177,8 +176,7 @@ export function ImproveLens() {
           <div className="card">
             <h2>Repos that could adopt it ({selected?.rows.length ?? 0})</h2>
             <p className="small muted">
-              Drafting a change for you to review comes in Phase 3: it runs as you, in your own sandbox, and opens the
-              pull request under your name.
+              Start an available Draft here, then review its files and open a draft pull request from its proposal page.
             </p>
             {selected && selected.rows.length > 0 ? (
               <ScrollTable label="Repositories for this practice" bare>
@@ -196,35 +194,38 @@ export function ImproveLens() {
                     </tr>
                   </thead>
                   <tbody>
-                    {selected.rows.map(({ s, repo: r }) => (
-                      <tr key={s.id}>
-                        <th scope="row" className="cell-name">
-                          <Link className="truncate" title={r.name} to="/repos/$repoId" params={{ repoId: r.id }}>
-                            {r.name}
-                          </Link>
-                        </th>
-                        <td>{r.namespace}</td>
-                        <td>{r.codeowners?.defaultOwners.join(" ") || <span className="muted">–</span>}</td>
-                        <td>{fmtAgo(r.lastChangedAt)}</td>
-                        <td>
-                          {s.assigneeId ? (
-                            s.assigneeId === me.data?.userId ? (
-                              "you"
+                    {selected.rows.map(({ s, repo: r }) => {
+                      const t = topics.get(s.topicId);
+                      return (
+                        <tr key={s.id}>
+                          <th scope="row" className="cell-name">
+                            <Link className="truncate" title={r.name} to="/repos/$repoId" params={{ repoId: r.id }}>
+                              {r.name}
+                            </Link>
+                          </th>
+                          <td>{r.namespace}</td>
+                          <td>{r.codeowners?.defaultOwners.join(" ") || <span className="muted">–</span>}</td>
+                          <td>{fmtAgo(r.lastChangedAt)}</td>
+                          <td>
+                            {s.assigneeId ? (
+                              s.assigneeId === me.data?.userId ? (
+                                "you"
+                              ) : (
+                                s.assigneeId
+                              )
                             ) : (
-                              s.assigneeId
-                            )
-                          ) : (
-                            <span className="muted">–</span>
-                          )}
-                        </td>
-                        <td>
-                          <SuggestionActions s={s} me={me.data?.userId} />
-                          <button type="button" disabled title="Drafting a change comes with Propose (F3.3)">
-                            Draft
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                              <span className="muted">–</span>
+                            )}
+                          </td>
+                          <td>
+                            <SuggestionActions s={s} me={me.data?.userId} />
+                            {t?.draftable && (
+                              <DraftAction repoId={r.id} topicId={s.topicId} topicTitle={t.title} remedy={t.remedy} />
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </ScrollTable>

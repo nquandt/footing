@@ -267,6 +267,14 @@ describe("lens endpoints", () => {
     const packs = (await (await a.request("/api/v1/rulepacks")).json()) as { items: RulePackDto[] };
     expect(packs.items[0]?.checks.map((c) => c.id)).toContain("agents-md.present");
     expect(packs.items[0]?.topics.find((t) => t.id === "agents-md")?.why).toMatch(/Agents stop guessing/);
+    // Draftable: proposalPaths and a draft remedy. architecture-docs needs input but lists no paths.
+    const draftable = (id: string) => packs.items[0]?.topics.find((t) => t.id === id)?.draftable;
+    expect([draftable("agents-md"), draftable("codeowners"), draftable("architecture-docs")]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(packs.items[0]?.topics.find((t) => t.id === "codeowners")?.remedy).toBe("draft-with-input");
     const topic = (await (await a.request("/api/v1/topics/agents-md")).json()) as TopicDto;
     expect(topic.body).toContain("## What it is");
     expect((await a.request("/api/v1/topics/nope")).status).toBe(404);

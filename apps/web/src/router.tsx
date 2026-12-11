@@ -9,8 +9,9 @@ import { GuideLens } from "./lenses/guide/GuideLens.tsx";
 import { CompanyView } from "./lenses/health/CompanyView.tsx";
 import { RepoView } from "./lenses/health/RepoView.tsx";
 import { HomeLens } from "./lenses/home/HomeLens.tsx";
-import { DraftView } from "./lenses/improve/draft/DraftView.tsx";
 import { ImproveLens } from "./lenses/improve/ImproveLens.tsx";
+import { LegacyDraftRedirect } from "./lenses/improve/LegacyDraftRedirect.tsx";
+import { ProposalView } from "./lenses/improve/ProposalView.tsx";
 import { InventoryLens } from "./lenses/inventory/InventoryLens.tsx";
 import { MigrationLens } from "./lenses/migration/MigrationLens.tsx";
 import { TeamView } from "./lenses/teams/TeamView.tsx";
@@ -94,7 +95,13 @@ const repoRoute = createRoute({
 const draftRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/repos/$repoId/draft/$topic",
-  component: DraftView,
+  component: LegacyDraftRedirect,
+});
+
+const proposalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/proposals/$proposalId",
+  component: ProposalView,
 });
 
 const improveRoute = createRoute({
@@ -147,6 +154,7 @@ const routeTree = rootRoute.addChildren([
   healthRoute,
   repoRoute,
   draftRoute,
+  proposalRoute,
   improveRoute,
   migrationRoute,
   adminRoute.addChildren([

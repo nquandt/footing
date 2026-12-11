@@ -109,17 +109,15 @@ opening. Learn more: {{topic.docsUrl}}
 
 ## Propose and apply
 
-How the steps above look and feel. A clickable prototype is in the web app at
-`/repos/<id>/draft/<topic>`. It is reached from **Draft this change** on any repo page whose next step
-has a topic. The draft is simulated in the browser (`apps/web/src/lenses/improve/draft/fakeDraft.ts`);
-the stages, wording and layout are the design. Screens are shown in the
-[propose/apply review](../research/2026-12-08-propose-apply-review.md).
+The current web slice starts server-tracked Drafts from open opportunities in Improve and on repository pages. The shared `DraftAction` checks availability and active proposals before start; `draft-with-input` topics require notes (up to 2,000 characters) (`apps/web/src/ui/DraftAction.tsx:9-16,38-70`, `apps/web/src/lenses/improve/ImproveLens.tsx:197-224`, `apps/web/src/lenses/health/RepoView.tsx:158-192`).
+
+Each proposal has a review page with status, owner, explanation, file diffs, left-out files, validation problems, still-to-do items, errors, branch and PR details, expiry, and server-provided actions (`apps/web/src/lenses/improve/ProposalView.tsx:10-173`). It refetches only while drafting or applying (`apps/web/src/api/client.ts:201-207`). Home and repository pages show the server-backed Drafts list, mine-first with an all toggle, status filter, repo/topic search and updated-time sort (`apps/web/src/ui/DraftsList.tsx:10-79`). The old `/repos/<id>/draft/<topic>` URL now redirects to its active proposal or back to the repo (`apps/web/src/lenses/improve/LegacyDraftRedirect.tsx:9-22`).
+
+The remaining design below is the broader target; it is not a description of every control currently shipped.
 
 ### Design rules
 
-1. **Start where the problem is shown.** The repo page's "Next" box carries the primary button. The
-   Improve lens and the team card link to the same page. A person never needs to find a separate
-   "improve" area to fix the thing Footing just told them about.
+1. **Start where the problem is shown.** The repo page lists open opportunities with their Draft actions, and the Improve lens shows the same action beside each draftable topic. Both use the shared server-backed action (`apps/web/src/lenses/health/RepoView.tsx:158-192`, `apps/web/src/lenses/improve/ImproveLens.tsx:197-224`).
 2. **Show the result before asking for the click, and promise no more than the patched tree shows.**
    The review page opens with what the change does to each failing check, in one of three states:
    *passes with this change*, *passes once the steps below are done* (a setting outside the repo, a test
@@ -255,21 +253,17 @@ content.
 
 ### Stages and states
 
-A stepper shows where the person is: **Answer** (only for `draft-with-input`) · **Draft** ·
-**Review** · **Propose** · **Pull request**.
+In the current web slice, a proposal page uses the shared status label and hint; it refetches while `drafting` or `applying` and stops polling after those states (`apps/web/src/lenses/improve/ProposalView.tsx:28-38`, `apps/web/src/api/client.ts:201-207`).
 
 | Proposal state | What the person sees | Where |
 | --- | --- | --- |
-| `drafting` | progress lines (cloning, reading, writing, assessing as after merge, revising from the feedback); "you can leave this page" | draft page; Home → In progress |
-| `ready` | score banner with the assessment rounds and anything still open, files with per-file reason, Edit / Leave out per file, **Draft again** with notes, **Do it in your own editor instead** | draft page |
-| `failed` | what failed in one sentence, and the same alternatives as a missing sign-in | draft page |
-| `pr_open` | PR link; what happens on merge and on close; Footing's check on the PR re-assesses on every push | draft page; repo "Next" box shows **Pull request open: #N**; Home → In progress |
-| `merged` | the repo re-checks; the level moves; the item leaves In progress | repo page |
-| `closed` | asked once: keep suggesting this, or mark it won't adopt (with a reason) | Home → In progress |
+| `drafting`, `applying` | Status and progress hint; the page updates while the run is active | Proposal page |
+| `ready` | Title, explanation, file diffs and reasons, still-to-do list, **Open draft pull request**, **Discard**, and **Download patch** when files exist | Proposal page |
+| `invalid`, `failed`, `stale` | Status, validation problems or error when present, and available actions | Proposal page |
+| `pr_open`, `mismatch`, `merged`, `closed` | Pull request link/state when present, branch, and status-specific guidance; mismatch says to close the pull request | Proposal page |
+| `discarded`, `expired` | Terminal status and the proposal details | Proposal page |
 
-The repo list's "next step" column keeps showing the failing check while a PR is open. It should read
-"PR open" instead; that needs the server to track proposals (the prototype keeps them in
-`localStorage`).
+The Home and repo Drafts lists default to the current person's proposals and can switch to all proposals (`apps/web/src/ui/DraftsList.tsx:18-30,65-79`). Bookmarks to the former browser-only route resolve to an active proposal or the repository page (`apps/web/src/lenses/improve/LegacyDraftRedirect.tsx:9-22`).
 
 ### The local path
 
