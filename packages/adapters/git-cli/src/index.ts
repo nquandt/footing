@@ -209,8 +209,9 @@ export function gitCliClient(opts: GitCliOptions = {}): GitClient {
 
       const tree: TreeEntry[] = [];
       for (const i of items) {
-        if (i.type === "tree") tree.push({ path: i.path, type: "tree", sha: i.oid });
-        else if (i.type === "blob") tree.push({ path: i.path, type: "blob", sha: i.oid, size: sizes.get(i.oid) });
+        if (i.type === "tree") tree.push({ path: i.path, type: "tree", sha: i.oid, mode: i.mode });
+        else if (i.type === "blob")
+          tree.push({ path: i.path, type: "blob", sha: i.oid, size: sizes.get(i.oid), mode: i.mode });
         // commit (a submodule gitlink) is skipped: submodules are not followed.
       }
 

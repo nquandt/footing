@@ -321,12 +321,18 @@ export function createGitHubConnector(
         if (res.status === 409 || res.status === 404) return []; // empty repository / no such ref
         const body = (await res.json()) as {
           truncated: boolean;
-          tree: Array<{ path: string; type: string; size?: number; sha: string }>;
+          tree: Array<{ path: string; type: string; size?: number; sha: string; mode?: string }>;
         };
         if (body.truncated) throw new ConnectorError(`tree of ${repo.key} is truncated; needs the clone capability`);
         return body.tree
           .filter((e) => e.type === "blob" || e.type === "tree")
-          .map((e) => ({ path: e.path, type: e.type as "blob" | "tree", size: e.size, sha: e.sha }));
+          .map((e) => ({
+            path: e.path,
+            type: e.type as "blob" | "tree",
+            size: e.size,
+            sha: e.sha,
+            ...(e.mode ? { mode: e.mode } : {}),
+          }));
       },
       async read(repo: RepoRef, ref: string, path: string): Promise<Uint8Array | null> {
         const res = await get(`/repos/${repo.path}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`, {
