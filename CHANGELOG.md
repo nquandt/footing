@@ -3,7 +3,10 @@
 Footing's releases. A release is a tag `v<version>` (the version in `package.json`); the POC deploys it
 ([deploy](docs/deploy.md#the-poc)). Rule packs have their own tags, `rulepacks/<id>/v<version>`.
 
-## Unreleased
+## 0.4.0 (2026-12-11)
+
+Footing on the platform dashboard: `GET /v1/version`, deploy registration and live status; long tables that keep
+their bearings.
 
 - Docs: no real IDs or work context in the docs: the proposed `footing` agent definition and its README use a
   placeholder for footing-id's client ID; the test-repos README and the platform report no longer name the Azure
