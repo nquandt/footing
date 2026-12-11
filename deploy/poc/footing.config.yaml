@@ -7,11 +7,10 @@ server: { port: 8080, hostname: 0.0.0.0 }
 # SQLite on the replica's own disk, restored and replicated by Litestream (ADR-0003).
 store: { kind: sqlite, path: /data/footing.db }
 queue: { kind: inprocess, concurrency: 4 }
-# Who may use the POC (docs/deploy.md#who-can-use-footing). allowAnyTenantUser keeps the people who use it today (every
-# person signed in to the tenant is a contributor) until the sign-in app has the app roles Footing.Viewer,
-# Footing.Contributor and Footing.Admin and they are assigned; then remove it. App-only tokens get no role on /api either
-# way. Admins: FOOTING_IDENTITY__ADMINS from the deploy (FOOTING_ADMINS: Entra object ids; a UPN is deprecated).
-identity: { kind: easyauth, allowAnyTenantUser: true }
+# Who may use the POC (docs/deploy.md#who-can-use-footing): only people with an app role of the sign-in app
+# (Footing.Viewer, Footing.Contributor, Footing.Admin); signing in to the tenant gives no role. App-only tokens get no
+# role on /api. Admins: FOOTING_IDENTITY__ADMINS from the deploy (FOOTING_ADMINS: Entra object ids; a UPN is deprecated).
+identity: { kind: easyauth, allowAnyTenantUser: false }
 # Discover + assess every 6 hours, the first run 5 minutes after start.
 schedule: { everyHours: 6, firstAfterMinutes: 5 }
 collect: { mode: clone }
