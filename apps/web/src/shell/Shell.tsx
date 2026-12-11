@@ -1,6 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { switchDevUser, useMe } from "../api/client.ts";
+import { Empty } from "../ui/states.tsx";
+import {
+  readThemePreference,
+  resolveTheme,
+  THEME_STORAGE_KEY,
+  type ThemePreference,
+  themePreference,
+} from "../ui/theme.ts";
 
 // Layout: header with the lens navigation, the signed-in person, and the routed page. Admin appears for
 // admins only; every other page is open to everyone (ADR-0015). In local dev, a picker switches between
@@ -21,6 +30,29 @@ export function Shell() {
   const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [theme, setTheme] = useState<ThemePreference>(() => {
+    try {
+      return readThemePreference(window.localStorage);
+    } catch {
+      return "system";
+    }
+  });
+  useEffect(() => {
+    const root = document.documentElement;
+    const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+    root.dataset.theme = theme;
+    const updateColorScheme = () => {
+      root.style.colorScheme = resolveTheme(theme, systemTheme.matches);
+    };
+    updateColorScheme();
+    systemTheme.addEventListener("change", updateColorScheme);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Storage can be disabled; the current page still honors the selected theme.
+    }
+    return () => systemTheme.removeEventListener("change", updateColorScheme);
+  }, [theme]);
   const dev = me.data?.devUsers ?? [];
   return (
     <>
@@ -41,6 +73,18 @@ export function Shell() {
             {me.data?.isAdmin && <Link to="/admin">Admin</Link>}
           </nav>
           <span className="shell-user">
+            <label className="theme-switch">
+              <span>Theme</span>
+              <select
+                aria-label="Color theme"
+                value={theme}
+                onChange={(event) => setTheme(themePreference(event.target.value))}
+              >
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
             {dev.length > 1 ? (
               <label className="dev-switch">
                 <span className="sr-only">View as (local dev)</span>
@@ -76,10 +120,10 @@ export function Shell() {
 
 export function NotFound() {
   return (
-    <div className="empty">
+    <Empty>
       <p>There's nothing at this address.</p>
       <Link to="/home">Go home</Link>
-    </div>
+    </Empty>
   );
 }
 

@@ -2,26 +2,29 @@ import type { RepoListItem, RulePackDto } from "@footing/api-contract";
 import { Link } from "@tanstack/react-router";
 import { fmtAgo, fmtDate } from "./format.ts";
 import { LevelBadge } from "./Level.tsx";
+import { type HomeRepoSort, sortHomeRepos } from "./listFilters.ts";
 import { PinButton } from "./PinButton.tsx";
 import { goalFor, nextStep } from "./repoStatus.ts";
 
 // A short list of repos for a person or a team: where each one stands against its goal, and the one thing
-// to do next. Repos that need something come first; nothing is ranked against other teams.
+// to do next. Repos that need something come first by default; nothing is ranked against other teams.
 
 export function RepoList({
   items,
   checks,
   teams,
   showTeams = true,
+  sort = "priority",
 }: {
   items: RepoListItem[];
   checks: RulePackDto["checks"];
   teams: Array<{ id: string; name: string; targetLevel: number }>;
   showTeams?: boolean;
+  sort?: HomeRepoSort;
 }) {
-  const rows = items
-    .map((r) => ({ r, step: nextStep(r, checks, goalFor(r, teams)) }))
-    .sort(
+  const rows = sortHomeRepos(items, sort).map((r) => ({ r, step: nextStep(r, checks, goalFor(r, teams)) }));
+  if (sort === "priority")
+    rows.sort(
       (a, b) =>
         order(a.step.state) - order(b.step.state) ||
         b.step.others.length - a.step.others.length ||

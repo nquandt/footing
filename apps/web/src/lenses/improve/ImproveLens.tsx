@@ -1,4 +1,4 @@
-import type { SuggestionDto } from "@footing/api-contract";
+import type { RepoListItem, SuggestionDto } from "@footing/api-contract";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import {
@@ -12,9 +12,10 @@ import {
 } from "../../api/client.ts";
 import { DraftAction } from "../../ui/DraftAction.tsx";
 import { fmtAgo } from "../../ui/format.ts";
+import { filterImproveRows, type ImproveSort, sortImproveGroups, sortImproveRows } from "../../ui/listFilters.ts";
 import { Markdown } from "../../ui/Markdown.tsx";
 import { ScrollTable } from "../../ui/ScrollTable.tsx";
-import { ErrorNote, Loading, NoData } from "../../ui/states.tsx";
+import { Empty, ErrorNote, Loading, NoData } from "../../ui/states.tsx";
 
 // Improve lens: server suggestions grouped by topic, Learn content and repo opportunities. Contributors can change
 // suggestion state and start a server-tracked Draft when the topic is draftable.
@@ -39,6 +40,7 @@ export function ImproveLens() {
   // Scope: "mine" (pinned and my teams' repos, the default when I have any), a team id, or "all".
   const scope = search.scope ?? (hasMine ? "mine" : "all");
 
+  const sort: ImproveSort = search.sort === "changed" ? "changed" : "name";
   const { groups, setAside } = useMemo(() => {
     const inScope = new Map(
       (repos.data ?? [])
@@ -50,24 +52,29 @@ export function ImproveLens() {
         )
         .map((r) => [r.id, r] as const),
     );
-    type Row = { s: SuggestionDto; repo: NonNullable<ReturnType<typeof inScope.get>> };
+    type Row = { s: SuggestionDto; repo: RepoListItem; topicTitle: string };
     const byTopic = new Map<string, Row[]>();
-    const setAside: Row[] = [];
+    const setAsideRows: Row[] = [];
+    const title = (id: string) => topics.get(id)?.title ?? id;
     for (const s of suggestions.data?.items ?? []) {
       const repo = inScope.get(s.repoId);
       if (!repo) continue;
-      if (SET_ASIDE.has(s.state)) setAside.push({ s, repo });
-      if (s.state !== "open") continue;
-      byTopic.set(s.topicId, [...(byTopic.get(s.topicId) ?? []), { s, repo }]);
+      const row = { s, repo, topicTitle: title(s.topicId) };
+      if (SET_ASIDE.has(s.state)) setAsideRows.push(row);
+      if (s.state === "open") byTopic.set(s.topicId, [...(byTopic.get(s.topicId) ?? []), row]);
     }
-    const title = (id: string) => topics.get(id)?.title ?? id;
-    return {
-      groups: [...byTopic.entries()]
-        .map(([id, rows]) => ({ id, rows: rows.sort((a, b) => a.repo.name.localeCompare(b.repo.name)) }))
-        .sort((a, b) => title(a.id).localeCompare(title(b.id))),
-      setAside: setAside.sort((a, b) => title(a.s.topicId).localeCompare(title(b.s.topicId))),
-    };
-  }, [repos.data, suggestions.data, topics, scope, pins, myTeams]);
+    const groups = sortImproveGroups(
+      [...byTopic.entries()]
+        .map(([id, rows]) => ({
+          id,
+          title: title(id),
+          rows: sortImproveRows(filterImproveRows(rows, search.q), sort),
+        }))
+        .filter((group) => group.rows.length > 0),
+      sort,
+    );
+    return { groups, setAside: sortImproveRows(filterImproveRows(setAsideRows, search.q), sort) };
+  }, [repos.data, suggestions.data, topics, scope, pins, myTeams, search.q, sort]);
 
   if (repos.isPending || suggestions.isPending) return <Loading what="opportunities" />;
   if (repos.isError) return <ErrorNote error={repos.error} />;
@@ -100,8 +107,34 @@ export function ImproveLens() {
         </div>
       </div>
 
+      <div className="filters">
+        <label>
+          Search opportunities
+          <input
+            type="search"
+            value={search.q ?? ""}
+            onChange={(event) =>
+              navigate({ search: (previous) => ({ ...previous, q: event.target.value || undefined }), replace: true })
+            }
+            placeholder="practice, repo, namespace or tech"
+          />
+        </label>
+        <label>
+          Sort
+          <select
+            value={sort}
+            onChange={(event) =>
+              navigate({ search: (previous) => ({ ...previous, sort: event.target.value }), replace: true })
+            }
+          >
+            <option value="name">Practice / repository name</option>
+            <option value="changed">Recently changed</option>
+          </select>
+        </label>
+      </div>
+
       {groups.length === 0 ? (
-        <div className="empty">No open opportunities in this scope.</div>
+        <Empty>No open opportunities match these filters.</Empty>
       ) : (
         <div className="tiles">
           {groups.map((g) => {
@@ -230,7 +263,7 @@ export function ImproveLens() {
                 </table>
               </ScrollTable>
             ) : (
-              <p className="muted">None in this scope.</p>
+              <Empty>None in this scope.</Empty>
             )}
           </div>
         </div>

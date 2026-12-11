@@ -61,7 +61,7 @@ const indexRoute = createRoute({
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/home",
-  validateSearch: (s: Search) => pick(s, ["pinned"] as const),
+  validateSearch: (s: Search) => pick(s, ["pinned", "q", "sort"] as const),
   component: HomeLens,
 });
 
@@ -107,7 +107,7 @@ const proposalRoute = createRoute({
 const improveRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/improve",
-  validateSearch: (s: Search) => pick(s, ["topic", "scope"] as const),
+  validateSearch: (s: Search) => pick(s, ["topic", "scope", "q", "sort"] as const),
   component: ImproveLens,
 });
 
