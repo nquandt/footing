@@ -70,6 +70,23 @@ describe("server", () => {
     expect(await (await app.request("/healthz")).json()).toEqual({ status: "ok", version: "dev" });
   });
 
+  test("GET /v1/version: no sign-in; the version, the API version and what it needs", async () => {
+    // No principal is asked for: an identity provider that throws is never called.
+    const identity: IdentityProvider = {
+      kind: "refuses",
+      authenticate: async () => {
+        throw new Error("GET /v1/version must not authenticate");
+      },
+    };
+    const version = { version: "0.4.0", api: 1, requires: { agentplane: { version: ">=0.8.0", api: 1 } } };
+    const app = createApp({ store: await seeded(), identity, version });
+    const answer = await app.request("/v1/version");
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual(version);
+    const plain = createApp({ store: await seeded(), identity });
+    expect(await (await plain.request("/v1/version")).json()).toEqual({ version: "dev", api: 1, requires: {} });
+  });
+
   test("GET /api/v1/repos lists repos with filters and cursor pagination", async () => {
     const app = createApp({ store: await seeded(), identity: devIdentityProvider({}, {}) });
     const all = (await (await app.request("/api/v1/repos")).json()) as {

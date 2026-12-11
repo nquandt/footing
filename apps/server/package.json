@@ -21,6 +21,9 @@
     "@footing/agent-tasks": "workspace:*",
     "@footing/secrets-env": "workspace:*"
   },
+  "optionalDependencies": {
+    "@number0/iroh": "1.2.0"
+  },
   "devDependencies": {
     "@footing/agent-run-contract": "workspace:*",
     "@footing/agent-run-fake": "workspace:*"

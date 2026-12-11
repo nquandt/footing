@@ -14,6 +14,7 @@ import {
   readFootingConfig,
   resolveProfile,
   resourceNames,
+  statusSettings,
   templateParameters,
   webhookCallers,
 } from "./deploy.ts";
@@ -197,6 +198,33 @@ test("parameters: an app deploy carries the config, its hash, and the webhook ca
       githubToken: "",
     }),
   ).toThrow("GUIDs");
+});
+
+test("platform status: both valid is on (lower case, no spaces); none is off; one or a bad one is off with a warning", () => {
+  const key = "A".repeat(64);
+  const ids = `${"b".repeat(64)}, ${"c".repeat(64)}`;
+  expect(statusSettings(key, ids)).toEqual({ key: "a".repeat(64), ids: `${"b".repeat(64)},${"c".repeat(64)}` });
+  expect(statusSettings(undefined, undefined)).toEqual({});
+  expect(statusSettings("", "")).toEqual({});
+  expect(statusSettings(key, "")).toHaveProperty("warning");
+  expect(statusSettings("", ids)).toHaveProperty("warning");
+  expect(statusSettings("abc", ids)).toHaveProperty("warning");
+  expect(statusSettings(key, "nope")).toHaveProperty("warning");
+
+  const input = { names: NAMES, tag: "v0.4.0", githubToken: "", status: { key: "a".repeat(64), ids: "b".repeat(64) } };
+  const app = templateParameters({ ...input, profile: profileOf(BASE), baseOnly: false });
+  expect(app.platformStatusKey?.value).toBe("a".repeat(64));
+  expect(app.platformDashboardIds?.value).toBe("b".repeat(64));
+  const base = templateParameters({ ...input, profile: profileOf(BASE), baseOnly: true });
+  expect(base.platformStatusKey?.value).toBe("");
+  const off = templateParameters({ ...input, status: null, profile: profileOf(BASE), baseOnly: false });
+  expect(off.platformStatusKey?.value).toBe("");
+  expect(off.platformDashboardIds?.value).toBe("");
+});
+
+test("infra/main.bicep opens only /healthz and /v1/version", async () => {
+  const bicep = await Bun.file(join(import.meta.dir, "../infra/main.bicep")).text();
+  expect(bicep).toContain("excludedPaths: ['/healthz', '/v1/version']");
 });
 
 test("infra/main.bicep declares every parameter the deploy sends", async () => {

@@ -5,6 +5,17 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- `GET /v1/version` (no sign-in, like `/healthz`): `{ version, api, requires }`, the shape of the platform's other
+  products. `version` is the image tag without the `v` (`0.4.0`; locally the version in `package.json`), `api` is 1,
+  and `requires` is `{ agentplane: { version: ">=0.8.0", api: 1 } }` with an `http` agent client, else `{}`. Easy Auth
+  excludes `/v1/version` next to `/healthz` (infra/main.bicep). `/healthz` is unchanged.
+- Optional: Footing on the platform dashboard (nquandt/platform ADR 0009), as Sand, Switchboard, Agent Plane and
+  Orchestra are. The deploy workflow registers each deploy (`apps/server/src/vendor/platform-status.ts register`)
+  when the `poc` environment has `PLATFORM_DASHBOARD_URL` (and `PLATFORM_DASHBOARD_AUDIENCE`); the step never fails
+  a deploy. With `PLATFORM_STATUS_KEY` and `PLATFORM_DASHBOARD_IDS` the server answers the dashboard's live status
+  over iroh (`apps/server/src/status.ts`; checks: rule packs, the judge's Agent Plane, the schedule; it calls no
+  other product). `@number0/iroh` 1.2.0 is an optional dependency of the server; without it the status is off. The
+  deploy passes the key as the Container Apps secret `platform-status-key` (docs/deploy.md, "The platform dashboard").
 - Docs: brought up to date with 0.3.0 and the public repository: status 0.3 in the README and AGENTS.md; API spec
   no longer says roles are unchecked; config example uses the real `identity` keys; ADR-0010, ADR-0015 and ADR-0021
   amended (access by app role or allow list, Key Vault App key, tag-only `poc` environment); a manual redeploy runs

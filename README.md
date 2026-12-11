@@ -68,7 +68,7 @@ bun run footing assess           # collect facts and run the footing-core checks
                                  #   --force: collect again; --rejudge: judge again, not from the cache
 bun run footing report           # print the table (--json for JSON)
 
-bun run server                   # http://127.0.0.1:8080: the web app, /healthz, /api/v1/*
+bun run server                   # http://127.0.0.1:8080: the web app, /healthz, /v1/version, /api/v1/*
 ```
 
 The web app has five lenses: **Health** (levels, trend, checks, namespaces), **Inventory** (every repo,

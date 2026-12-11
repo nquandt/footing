@@ -22,6 +22,7 @@ import { Hono } from "hono";
 import { rollup } from "./rollups.ts";
 import { suggestionRoutes } from "./suggestions.ts";
 import { teamMatcher, teamsOf } from "./teams.ts";
+import type { VersionInfo } from "./version.ts";
 
 // HTTP API, docs/specs/api.md. Read endpoints for every lens of the web app: inventory, repo detail,
 // rollups, rule packs and topics, migration list, and the admin views (connections, jobs, usage).
@@ -205,6 +206,11 @@ export interface AppDeps {
   logError?: (message: string, data: Record<string, unknown>) => void;
   /** Request ids for errors. Default: a random UUID. */
   requestId?: () => string;
+  /**
+   * `GET /v1/version` (no sign-in): the version, the API version and what this version needs from other products, as
+   * the platform's other products give it. Default: version "dev", API 1, needs nothing.
+   */
+  version?: VersionInfo;
 }
 
 /** A run webhook body is `{ id, status, updatedAt }`: anything much larger is not one. */
@@ -235,6 +241,10 @@ export function createApp(deps: AppDeps) {
   const app = new Hono<Env>();
 
   app.get("/healthz", (c) => c.json({ status: "ok", version: process.env.FOOTING_VERSION ?? "dev" }));
+
+  // Open like /healthz (Easy Auth excludes it): the platform dashboard and its register step read it.
+  const version: VersionInfo = deps.version ?? { version: "dev", api: 1, requires: {} };
+  app.get("/v1/version", (c) => c.json(version));
 
   // Outside /api: Agent Plane is a service, not a person. Behind Easy Auth like every path but /healthz: Agent Plane
   // sends an app-only Entra token from its managed identity, and the handler checks the caller's app id and app role
