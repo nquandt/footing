@@ -7,7 +7,7 @@ import { LevelBadge } from "../../ui/Level.tsx";
 import { PinButton } from "../../ui/PinButton.tsx";
 import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { STATUS_LOOK, STATUSES, type Status, StatusChip } from "../../ui/StatusChip.tsx";
-import { ErrorNote, Loading, NoData } from "../../ui/states.tsx";
+import { Empty, ErrorNote, Loading, NoData } from "../../ui/states.tsx";
 
 // Inventory lens (web-ui.md#inventory-phase-1): every repo, facets on the main columns, quick filters for
 // ownership gaps, sort, CSV export. All filters live in the URL, so a view can be shared as a link.
@@ -294,7 +294,7 @@ export function InventoryLens() {
       </div>
 
       {shown.length === 0 ? (
-        <div className="empty">No repos match these filters.</div>
+        <Empty>No repos match these filters.</Empty>
       ) : (
         <ScrollTable label="Repos" sticky={2}>
           <table>

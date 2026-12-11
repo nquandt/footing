@@ -91,7 +91,7 @@ export function TrendChart({
           y={pad.t}
           width={iw}
           height={ih}
-          fill="transparent"
+          fill="var(--chart-hit-area)"
           onPointerMove={onMove}
           onPointerLeave={() => setHover(null)}
         />

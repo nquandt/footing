@@ -10,14 +10,14 @@ Every lens exists over the read API, ahead of its phase, so the local data can b
 
 | Route | Lens | Notes |
 | --- | --- | --- |
-| `/home?pinned=` | Home (the landing page) | your teams' progress toward their goal, your repos (pinned and team) with the next step; an admin with no team sees the teams directory |
+| `/home?pinned=&q=&sort=` | Home (the landing page) | your teams' progress toward their goal, your repos (pinned and team) with the next step, search and sorting; an admin with no team sees the teams directory ([route](../../apps/web/src/router.tsx#L64), [controls](../../apps/web/src/lenses/home/HomeLens.tsx#L96-L124)) |
 | `/teams/{id}` | Team | goal, progress and trend, repos, practices adopted |
 | `/guide` | Guide | levels, repo health, result meanings, goals and comparisons |
 | `/cli` | Install the CLI | the deployment's CLI release (`GET /api/v1/cli`): a button per system, a one-line install command made with a download ticket (PowerShell on Windows, `curl` elsewhere; it checks the SHA-256 before it installs), the download link and the hash, the prerequisites (`git`, the Copilot CLI and a plan; `footing doctor`, `footing login`) and a quick start of `judge` and `propose`. Without a release it shows the build from a clone ([api](api.md#the-cli-release)) |
 | `/health?connection=&namespace=` | Organization | only live levels (levels with checks); teams table in name order |
 | `/repos/{id}` | Repo | where it stands against its goal and the one next step; checks split into level and repo health; technical details collapsed |
 | `/inventory?q=&platform=&connection=&namespace=&level=&owner=&team=&pinned=&check=&status=&archived=&sort=&dir=` | Repos | quick filters (pinned, my teams, no owner…), team column, CSV export |
-| `/improve?topic=&scope=` | Improve | scope `mine` (default), a team id, or `all`; open suggestions from the API by topic, take on, snooze 30 days, won't adopt (reason), and a "set aside" section to reopen from; "Draft" is disabled until Propose (F3.3) |
+| `/improve?topic=&scope=&q=&sort=` | Improve | scope `mine` (default), a team id, or `all`; open suggestions by topic, search and sorting; take on, snooze 30 days, won't adopt (reason), and a "set aside" section to reopen from; Drafts can start server-tracked proposals when available ([route](../../apps/web/src/router.tsx#L110), [controls](../../apps/web/src/lenses/improve/ImproveLens.tsx#L110-L134)) |
 | `/migration?project=&q=` | Migration | status is "not tracked" until Phase 4 |
 | `/admin/{connections,jobs,usage,rulepacks}` | Admin (read-only) | |
 
@@ -26,10 +26,12 @@ only). Pins are per person. Teams come from config ([configuration](configuratio
 (`targetLevel`) changes what Footing suggests to it, never a score. UX review and open decisions:
 [2026-12-08 UX review](../research/2026-12-08-ux-review.md).
 
-No component library yet ([open question 25](../open-questions.md)): plain CSS with tokens in
-`ui/styles.css`, light and dark. Level colors are one blue ramp, checked for contrast and step distance in both
-modes; level 0 is gray. TanStack Router is pinned to 1.169.0: in 1.171 its core has an import cycle that
-Bun's development bundler can't load.
+No component library yet ([open question 25](../open-questions.md)): plain CSS with custom properties in
+`ui/styles.css`. The shell selector offers system, light and dark and persists the preference in local storage
+([selector and persistence](../../apps/web/src/shell/Shell.tsx#L43-L86)); CSS tokens follow `data-theme` and the
+system media preference ([palette](../../apps/web/src/ui/styles.css#L3-L84)). Level colors are one blue ramp,
+checked for contrast and step distance in both modes; level 0 is gray. TanStack Router is pinned to 1.169.0: in
+1.171 its core has an import cycle that Bun's development bundler can't load.
 
 ## Stack
 

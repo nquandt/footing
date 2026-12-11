@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useProposals } from "../api/client.ts";
 import { type DraftSort, filterDrafts, PROPOSAL_STATUSES, statusLabel, statusQuery, statusTone } from "./drafts.ts";
-import { ErrorNote, Loading } from "./states.tsx";
+import { Empty, ErrorNote, Loading } from "./states.tsx";
 
 type Props = { repoId?: string };
 
@@ -60,7 +60,7 @@ export function DraftsList({ repoId }: Props) {
       {!proposals.isPending &&
         !proposals.isError &&
         (rows.length === 0 ? (
-          <p className="muted">No drafts match these filters.</p>
+          <Empty>No drafts match these filters.</Empty>
         ) : (
           <ul className="draft-list">
             {rows.map((proposal) => (

@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useMe, usePackInfo, useRepos, useTeams } from "../../api/client.ts";
 import { DraftsList } from "../../ui/DraftsList.tsx";
 import { pct } from "../../ui/format.ts";
+import { filterHomeRepos, type HomeRepoSort, sortHomeRepos } from "../../ui/listFilters.ts";
 import { PinButton } from "../../ui/PinButton.tsx";
 import { RepoList } from "../../ui/RepoList.tsx";
 import { goalFor, nextStep } from "../../ui/repoStatus.ts";
-import { ErrorNote, Loading, NoData } from "../../ui/states.tsx";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
+import { Empty, ErrorNote, Loading, NoData } from "../../ui/states.tsx";
 
 // Home: the engineer's view. Your repos (pinned and your teams'), each against its goal with the next step;
 // your team's progress toward the level it chose, with the company share at that level as context (not a
@@ -30,6 +32,8 @@ export function HomeLens() {
   const mine = all.filter(
     (r) => pins.has(r.id) || (!r.archived && !search.pinned && r.teams.some((t) => teamIds.has(t))),
   );
+  const visibleRepos = filterHomeRepos(mine, search.q);
+  const sort: HomeRepoSort = search.sort === "name" || search.sort === "changed" ? search.sort : "priority";
 
   if (me.isPending || repos.isPending) return <Loading what="your repos" />;
   if (me.isError) return <ErrorNote error={me.error} />;
@@ -69,13 +73,13 @@ export function HomeLens() {
           <div className="page-head" style={{ marginBottom: "0.25rem" }}>
             <h2 style={{ margin: 0 }}>Your repos</h2>
             <span className="sub">
-              {mine.length} · {pins.size} pinned
+              {visibleRepos.length} of {mine.length} · {pins.size} pinned
             </span>
             <div className="actions quick" style={{ marginBottom: 0 }}>
               <button
                 type="button"
                 aria-pressed={!search.pinned}
-                onClick={() => navigate({ search: {}, replace: true })}
+                onClick={() => navigate({ search: (previous) => ({ ...previous, pinned: undefined }), replace: true })}
                 disabled={myTeams.length === 0}
               >
                 Pinned and team
@@ -83,16 +87,49 @@ export function HomeLens() {
               <button
                 type="button"
                 aria-pressed={Boolean(search.pinned)}
-                onClick={() => navigate({ search: { pinned: "1" }, replace: true })}
+                onClick={() => navigate({ search: (previous) => ({ ...previous, pinned: "1" }), replace: true })}
               >
                 Pinned only
               </button>
             </div>
           </div>
-          {mine.length > 0 ? (
-            <RepoList items={mine} checks={checks} teams={allTeams.length ? allTeams : myTeams} />
+          <div className="filters">
+            <label>
+              Search repos
+              <input
+                type="search"
+                value={search.q ?? ""}
+                onChange={(event) =>
+                  navigate({
+                    search: (previous) => ({ ...previous, q: event.target.value || undefined }),
+                    replace: true,
+                  })
+                }
+                placeholder="name, key or technology"
+              />
+            </label>
+            <label>
+              Sort
+              <select
+                value={sort}
+                onChange={(event) =>
+                  navigate({ search: (previous) => ({ ...previous, sort: event.target.value }), replace: true })
+                }
+              >
+                <option value="priority">Opportunities first</option>
+                <option value="name">Repository name</option>
+                <option value="changed">Recently changed</option>
+              </select>
+            </label>
+          </div>
+          {visibleRepos.length > 0 ? (
+            <RepoList items={visibleRepos} checks={checks} teams={allTeams.length ? allTeams : myTeams} sort={sort} />
           ) : (
-            <p className="muted">Nothing pinned yet: use ☆ on any repo to keep it here.</p>
+            <Empty>
+              {mine.length > 0 || search.q
+                ? "No repos match these filters."
+                : "Nothing pinned yet: use ☆ on any repo to keep it here."}
+            </Empty>
           )}
         </div>
       ) : overseer ? null : (
@@ -213,7 +250,8 @@ function TeamProgress({
 
 function GetStarted({ all }: { all: RepoListItem[] }) {
   const [q, setQ] = useState("");
-  const hits = q.length >= 2 ? all.filter((r) => r.key.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
+  const [sort, setSort] = useState<"name" | "changed">("name");
+  const hits = q.trim().length >= 2 ? sortHomeRepos(filterHomeRepos(all, q), sort).slice(0, 8) : [];
   return (
     <div className="card">
       <h2>Start with the repos you work on</h2>
@@ -224,7 +262,14 @@ function GetStarted({ all }: { all: RepoListItem[] }) {
       <div className="filters">
         <label>
           Find a repo
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="name" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="name, key or technology" />
+        </label>
+        <label>
+          Sort
+          <select value={sort} onChange={(event) => setSort(event.target.value as "name" | "changed")}>
+            <option value="name">Repository name</option>
+            <option value="changed">Recently changed</option>
+          </select>
         </label>
         <span className="small muted">
           or <Link to="/inventory">browse every repo</Link> and use ☆
@@ -243,6 +288,7 @@ function GetStarted({ all }: { all: RepoListItem[] }) {
           ))}
         </ul>
       )}
+      {q.trim().length >= 2 && hits.length === 0 && <Empty>No repos match this search.</Empty>}
     </div>
   );
 }
@@ -260,34 +306,36 @@ function TeamsOverview({
   return (
     <div className="card">
       <h2>Teams</h2>
-      <table className="plain">
-        <thead>
-          <tr>
-            <th scope="col">Team</th>
-            <th scope="col">Goal</th>
-            <th scope="col">At goal</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((t) => {
-            const repos = all.filter((r) => r.teams.includes(t.id));
-            const at = repos.filter((r) => (r.assessment?.level ?? 0) >= t.targetLevel).length;
-            return (
-              <tr key={t.id}>
-                <td>
-                  <Link to="/teams/$teamId" params={{ teamId: t.id }}>
-                    {t.name}
-                  </Link>
-                </td>
-                <td>Level {t.targetLevel}</td>
-                <td>
-                  {at} of {repos.length}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <ScrollTable label="Teams" bare>
+        <table className="plain">
+          <thead>
+            <tr>
+              <th scope="col">Team</th>
+              <th scope="col">Goal</th>
+              <th scope="col">At goal</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t) => {
+              const repos = all.filter((r) => r.teams.includes(t.id));
+              const at = repos.filter((r) => (r.assessment?.level ?? 0) >= t.targetLevel).length;
+              return (
+                <tr key={t.id}>
+                  <td>
+                    <Link to="/teams/$teamId" params={{ teamId: t.id }}>
+                      {t.name}
+                    </Link>
+                  </td>
+                  <td>Level {t.targetLevel}</td>
+                  <td>
+                    {at} of {repos.length}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </ScrollTable>
       {unowned > 0 && (
         <p className="small muted">
           <Link to="/inventory" search={{ team: "none" }}>
