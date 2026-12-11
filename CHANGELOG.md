@@ -3,7 +3,10 @@
 Footing's releases. A release is a tag `v<version>` (the version in `package.json`); the POC deploys it
 ([deploy](docs/deploy.md#the-poc)). Rule packs have their own tags, `rulepacks/<id>/v<version>`.
 
-## Unreleased
+## 0.4.0 (2026-12-11)
+
+Footing on the platform dashboard: `GET /v1/version`, deploy registration and live status; long tables that keep
+their bearings.
 
 - `GET /v1/version` (no sign-in, like `/healthz`): `{ version, api, requires }`, the shape of the platform's other
   products. `version` is the image tag without the `v` (`0.4.0`; locally the version in `package.json`), `api` is 1,
