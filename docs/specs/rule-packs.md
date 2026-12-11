@@ -211,6 +211,7 @@ links:
   - { title: "agents.md", url: "https://agents.md" }
 effort: "15–30 minutes to review a draft"
 remedy: draft          # draft | draft-with-input | guided | outside-repo (default draft); see improve-flow.md#four-kinds-of-help
+proposalPaths: [AGENTS.md]   # optional: the only files a proposal may create or replace
 ---
 
 ## What it is
@@ -222,6 +223,12 @@ remedy: draft          # draft | draft-with-input | guided | outside-repo (defau
 ## How to do it yourself
 …
 ```
+
+`proposalPaths` (optional, 1 to 20 repository paths with `/`, no `.`, `..` or `.git` part, unique ignoring case)
+lists the only files a proposal for the topic may create or replace. `footing propose` refuses a topic without it
+and commits only these paths ([local runs](local-runs.md#what-propose-commits)); for `codeowners` the list is the
+places GitHub reads, and a proposal writes only the one in use. With `remedy: draft-with-input`, `footing propose`
+needs `--notes`.
 
 The topic file is the single source for the Learn step of the improve flow, the PR body, and the
 docs site. Skills reference it; they don't copy it.

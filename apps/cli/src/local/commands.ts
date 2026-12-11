@@ -320,7 +320,13 @@ export async function judgeCmd(path: string, flags: LocalFlags, o: LocalOverride
     for (const line of judgeSummary(results)) s.out(line);
     s.out("");
     s.out(
-      `runs: ${runs.length}${runs.length ? ` (${runs.map(runLine).join("; ")})` : " (all from the cache: --rejudge to judge again)"}`,
+      `runs: ${runs.length}${
+        runs.length
+          ? ` (${runs.map(runLine).join("; ")})`
+          : results.every((x) => x.status === "not_applicable")
+            ? " (no judged check applies yet)"
+            : " (all from the cache: --rejudge to judge again)"
+      }`,
     );
     s.out(`saved: ${outDir}; the store: footing report${s.dbPath ? ` --db ${s.dbPath}` : ""}`);
     if (interrupted) {
@@ -484,6 +490,8 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   });
   try {
     const harness = await harnessFor(s, flags, o, flags.keep ? outDir : undefined);
+    // The folders of the allowed files exist (Copilot's create tool does not make a folder).
+    if (!readOnly) for (const p of allowed) mkdirSync(dirname(join(repoDir, p)), { recursive: true });
     const runner = worktreeRunner({
       run: s.run,
       repoRoot: s.repo.root,
@@ -535,13 +543,12 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     }
     const files = (out.files ?? []).map((f) => ({ ...f, path: normalizePath(f.path) }));
     const allowedSet = new Set(allowed);
-    // The docker runner's copy is read-only: the agent gives each file's text, and Footing writes the allowed ones.
-    if (readOnly) {
-      for (const f of files) {
-        if (typeof f.content !== "string" || !allowedSet.has(f.path)) continue;
-        mkdirSync(dirname(join(repoDir, f.path)), { recursive: true });
-        writeFileSync(join(repoDir, f.path), f.content);
-      }
+    // A file's `content`, when given, is its new text (the docker runner's copy is read-only, and an agent that
+    // could not write a file may give it too): Footing writes the allowed ones.
+    for (const f of files) {
+      if (typeof f.content !== "string" || !allowedSet.has(f.path)) continue;
+      mkdirSync(dirname(join(repoDir, f.path)), { recursive: true });
+      writeFileSync(join(repoDir, f.path), f.content);
     }
     const proposal: Proposal = {
       branch,

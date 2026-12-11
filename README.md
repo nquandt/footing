@@ -96,6 +96,10 @@ no config, no Azure: the agent definitions and the `footing-core` rule pack are 
 is the [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/use-copilot-agents/use-copilot-cli), signed in as
 you ([ADR-0022](docs/adr/0022-local-judge-and-propose.md), [spec](docs/specs/local-runs.md)).
 
+> **Copilot's inference is hosted.** The agent works on your computer (a git worktree, or a local container with
+> `--runner docker`), but every prompt, and the repository content the agent reads, goes to GitHub Copilot's hosted
+> models under your Copilot plan. Use these commands only on repositories your organization's Copilot policy allows.
+
 **Install.** You need `git` 2.30+, a GitHub Copilot plan, and the Copilot CLI:
 
 ```sh
@@ -127,9 +131,23 @@ Then the Footing CLI, one file that needs no Bun and no clone to run:
 **Check and sign in.**
 
 ```sh
-footing doctor                      # git, gh, the Copilot CLI (--live: one test prompt)
+footing doctor                      # git, gh, the Copilot CLI and Docker (--live: one test prompt)
 footing login                       # the Copilot CLI's sign-in, if it has none (a gh login also works)
 ```
+
+**In a container (`--runner docker`).** With Docker running, the agent can work in a hardened local container
+instead of on your computer: the repository is mounted read-only, and the container has no capabilities, a read-only
+root file system and no access to your other files or tools; Footing writes and commits the agent's
+change itself. The image (`footing-copilot`, the Copilot CLI at a pinned version) is built on first use. The
+container has its own Copilot login:
+
+```sh
+footing login --runner docker       # a device code; the login stays in the Docker volume footing-copilot-auth
+#   or: export COPILOT_GITHUB_TOKEN=... (a fine-grained token with Copilot Requests; passed by name, never shown)
+footing judge . --runner docker     # or set FOOTING_RUNNER=docker
+```
+
+`worktree` stays the default because it needs nothing but git and the Copilot CLI you already signed in to.
 
 **Judge.** Grades the last commit (uncommitted changes are not judged) and caches the verdict per commit:
 
@@ -138,7 +156,9 @@ footing judge ~/src/my-service                  # all judged checks; --practice 
 footing judge . --rejudge                       # judge again, not from the cache
 ```
 
-It prints each judged check with its score, summary and suggestions, and saves `judge.md`, `judgments.json` and
+Up to 3 judge runs go at once, with a progress line on stderr; Ctrl-C stops them all and removes their worktrees
+and containers. It prints the full report (deterministic and judged checks, the level, as `footing report` shows
+it), then each judged check with its score, summary and suggestions, and saves `judge.md`, `judgments.json` and
 `runs.json` in `~/.footing/runs/<repo>/<time>-judge-<commit>/` (or `--out <dir>`).
 
 **Propose.** Applies one practice (a topic of the rule pack) as one commit on a new branch:
@@ -147,14 +167,19 @@ It prints each judged check with its score, summary and suggestions, and saves `
 footing propose ~/src/my-service --practice agents-md
 #   branch: footing/agents-md-3f9a2c
 git diff main..footing/agents-md-3f9a2c          # review it
-footing propose . --practice codeowners --push --pr   # push the branch and open a draft PR (gh, GitHub only)
+footing propose . --practice codeowners --notes "Default owner: @my-org/my-team"   # needs your input
+footing propose . --practice agents-md --patch agents-md.patch   # also as a patch file
+footing propose . --practice agents-md --push --pr   # push the branch and open a draft PR (gh, GitHub only)
 ```
 
 Your checkout is not touched: the agent works in a separate worktree, and Footing (not the agent) makes the commit.
-No change, or a run that did not finish, leaves no branch. The proposal is saved as `proposal.md` next to the run.
+Only practices whose topic lists `proposalPaths` can be proposed (in `footing-core`: `agents-md`, `codeowners`),
+and only those files are committed, after checks (text files up to 64 KiB, UTF-8, a final new line; for CODEOWNERS,
+only owners from `--notes` or the existing file). No change, a failed check, or a run that did not finish leaves no
+branch. The proposal is saved as `proposal.md` next to the run.
 Run `footing judge` first to give the author the judge's suggestions.
 
-Options: `--model <id>` (a Copilot model), `--copilot <path>` (or `$FOOTING_COPILOT`), `--shell` (let the agent run
+Options: `--runner worktree|docker`, `--model <id>` (a Copilot model), `--copilot <path>` (or `$FOOTING_COPILOT`), `--shell` (let the agent run
 any shell command; default: read and write files only), `--keep` (keep the run folder and the Copilot transcript),
 `--agents <dir>` (agent definitions from a checkout of the agents repository). Footing's folder is `~/.footing`
 (`$FOOTING_HOME`).
