@@ -1,4 +1,5 @@
 import type {
+  AgentRunRecord,
   Assessment,
   AuditEvent,
   CheckResult,
@@ -6,6 +7,8 @@ import type {
   Fact,
   Judgment,
   Namespace,
+  Proposal,
+  ProposalStatus,
   Repository,
   RulePackVersion,
   Snapshot,
@@ -38,6 +41,8 @@ export interface UnitOfWork {
   usage: UsageRepo;
   runSignals: RunSignalRepo;
   suggestions: SuggestionRepo;
+  proposals: ProposalRepo;
+  agentRuns: AgentRunRepo;
   audit: AuditRepo;
 }
 
@@ -115,6 +120,33 @@ export interface SuggestionRepo {
   get(id: string): Promise<Suggestion | null>;
   /** Stored states: a snooze past its date reads `snoozed` here; callers apply `wake`. */
   list(filter?: { repoId?: string; topicId?: string; states?: SuggestionState[] }): Promise<Suggestion[]>;
+}
+
+/** Proposals (Phase 3): drafted changes, their checks and their pull requests. */
+export interface ProposalRepo {
+  /** Insert, or replace the stored one with the same id. */
+  put(p: Proposal): Promise<void>;
+  get(id: string): Promise<Proposal | null>;
+  /** Newest first. */
+  list(filter?: {
+    repoId?: string;
+    topicId?: string;
+    requestedBy?: string;
+    statuses?: readonly ProposalStatus[];
+    limit?: number;
+  }): Promise<Proposal[]>;
+  /** Proposals of a repo created at or after `since` (ISO): the per-repo daily limit. */
+  countSince(repoId: string, since: string): Promise<number>;
+}
+
+/** Propose runs Footing submitted (the `agent_runs` table). */
+export interface AgentRunRepo {
+  put(r: AgentRunRecord): Promise<void>;
+  get(id: string): Promise<AgentRunRecord | null>;
+  /** The runs of a proposal, oldest first. */
+  ofProposal(proposalId: string): Promise<AgentRunRecord[]>;
+  /** Runs not done (pending, queued, running, resuming), oldest first. */
+  active(): Promise<AgentRunRecord[]>;
 }
 
 /** Every write action by a person or the platform (api.md: every mutating endpoint writes one). */

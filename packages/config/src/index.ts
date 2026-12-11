@@ -42,6 +42,11 @@ export const TeamConfig = z.object({
   /** The level the team works toward. A presentation setting: it never changes a repo's score (ADR-0015). */
   targetLevel: z.number().int().min(1).default(1),
   contacts: z.array(z.string()).default([]),
+  /**
+   * The team opts in to drafts (Phase 3): its engineers may start a Draft on the team's repos. With
+   * `agent.propose.requireOptIn` (the default), a repo no opted-in team owns gets no Draft button.
+   */
+  drafts: z.boolean().default(false),
 });
 export type TeamConfig = z.infer<typeof TeamConfig>;
 
@@ -259,8 +264,51 @@ export const FootingConfig = z.object({
           dailyRunCap: z.coerce.number().int().min(0).default(500),
         })
         .prefault({}),
-      /** Judge runs in flight at once (a pool in the assess process). */
-      concurrency: z.object({ judge: z.coerce.number().int().min(1).default(10) }).prefault({}),
+      /**
+       * Drafts (Propose): a Draft an engineer starts and its apply (docs/specs/agent-tasks.md#propose-footing-proposer).
+       * Two runs of the agent: `persona` drafts the change (Git read; the file texts come back in its output), and
+       * `publishPersona` pushes the approved files on a new branch and opens a draft pull request.
+       */
+      propose: z
+        .object({
+          /**
+           * Whose work a Draft is: `on-behalf-of` the engineer who starts it (default; their Sand context, their
+           * inference, their Git login and pull request; ADR-0018 amendment 2026-12-11), or `service` (the agent's own
+           * work, for a deployment that chooses it). A team agent is a later owner; nothing here assumes a person.
+           */
+          owner: z.enum(["on-behalf-of", "service"]).default("on-behalf-of"),
+          agent: z.string().min(1).default("footing"),
+          persona: z.string().min(1).default("author"),
+          publishPersona: z.string().min(1).default("publish"),
+          /**
+           * Branches the publish persona may push (Agent Plane's session policy for the agent: `agent/<agent>/`).
+           * Footing names the branch `<branchPrefix><topic>/<short id>`.
+           */
+          branchPrefix: z
+            .string()
+            .regex(/^[a-z0-9][a-z0-9/_.-]*\/$/, "a branch prefix ending with /")
+            .default("agent/footing/"),
+          /** `limits.timeoutSeconds` of a draft or apply run. */
+          timeoutSeconds: z.coerce.number().int().min(60).max(86_400).default(3600),
+          /** Drafts per repository per UTC day (every draft started counts). */
+          perRepoDailyLimit: z.coerce.number().int().min(1).default(10),
+          /** A proposal not applied expires after this many days. */
+          expireDays: z.coerce.number().int().min(1).max(90).default(14),
+          /** Only repos of a team with `drafts: true` get drafts (team opt-in). */
+          requireOptIn: z.boolean().default(true),
+          /** How often the server looks at runs in flight and open pull requests. */
+          pollSeconds: z.coerce.number().int().min(1).max(300).default(2),
+          /** How often an open pull request is read for merged or closed. */
+          prPollMinutes: z.coerce.number().int().min(1).max(1440).default(15),
+        })
+        .prefault({}),
+      /** Judge runs in flight at once (a pool in the assess process); Propose runs in flight (the server). */
+      concurrency: z
+        .object({
+          judge: z.coerce.number().int().min(1).default(10),
+          propose: z.coerce.number().int().min(1).default(5),
+        })
+        .prefault({}),
     })
     .prefault({}),
   connections: z.array(ConnectionSeed).default([]),

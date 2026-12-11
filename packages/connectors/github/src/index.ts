@@ -34,7 +34,7 @@ export {
 } from "./app-auth.ts";
 
 // GitHub connector, docs/specs/connectors.md#github-connector-packagesconnectorsgithub.
-// `repos.list` + `content.read` over REST, and `clone` (ADR-0019). Auth: a GitHub App installation (`auth.type: app`,
+// `repos.list` + `content.read` over REST, `clone` (ADR-0019), and `pulls.read` (the state of Footing's draft PRs). Auth: a GitHub App installation (`auth.type: app`,
 // the read-only "Footing Reader" of ADR-0013; its key stays in Key Vault), or a token (`pat`, local use).
 // GraphQL discovery and the other capabilities come in Phase 1.
 
@@ -344,6 +344,16 @@ export function createGitHubConnector(
       },
     },
 
+    pulls: {
+      async state(repo: RepoRef, number: number) {
+        const res = await get(`/repos/${repo.path}/pulls/${number}`, { allow: [404] });
+        if (res.status === 404) return null;
+        const pr = (await res.json()) as { state?: string; merged_at?: string | null; merged?: boolean };
+        if (pr.merged || pr.merged_at) return "merged";
+        return pr.state === "closed" ? "closed" : "open";
+      },
+    },
+
     clone: {
       // ADR-0019: Basic auth with `x-access-token:<token>` works for a PAT and an App installation token.
       // The credential goes in a header (the git client sends it as http.extraheader), never in the URL.
@@ -388,7 +398,7 @@ export const githubConnector: ConnectorModule<GitHubConfig> = {
   version: VERSION,
   displayName: "GitHub",
   configSchema: GitHubConfig,
-  capabilities: ["repos.list", "content.read", "clone"],
+  capabilities: ["repos.list", "content.read", "clone", "pulls.read"],
   hostOf: (c) => c.host,
   create: createGitHubConnector,
 };

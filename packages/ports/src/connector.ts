@@ -84,6 +84,14 @@ export interface ContentReader {
   read(repo: RepoRef, ref: string, path: string): Promise<Uint8Array | null>;
 }
 
+/** The state of a pull request (`pulls.read`): Footing tracks the draft PRs of its proposals. */
+export type PullRequestState = "open" | "merged" | "closed";
+
+export interface PullRequestReader {
+  /** null: no such pull request (or no access to it). */
+  state(repo: RepoRef, number: number): Promise<PullRequestState | null>;
+}
+
 /**
  * Where and how to clone one repo (ADR-0019). The credential is only ever in `headers`, which the git
  * client passes as `http.extraheader` through its environment: never in the URL, never on disk.
@@ -112,6 +120,7 @@ export interface Connector {
 
   content?: ContentReader; // "content.read"
   clone?: CloneProvider; // "clone"
+  pulls?: PullRequestReader; // "pulls.read"
 
   /** Platform facts that only this connector can see (archived, visibility, settings). */
   collectPlatformFacts(repo: RepoRef): Promise<FactInput[]>;

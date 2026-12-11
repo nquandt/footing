@@ -300,6 +300,12 @@ export function localAgentRunClient(opts: LocalAgentRunClientOptions): LocalAgen
     async submit(req, { idempotencyKey }) {
       checkIdempotencyKey(idempotencyKey);
       const parsed = parseRunRequest(req);
+      if (parsed.identity?.mode === "on-behalf-of") {
+        throw new AgentRunError(
+          "unsupported_feature",
+          'identity.mode "on-behalf-of": the local host runs as you already',
+        );
+      }
       const body = JSON.stringify(parsed);
       const seen = byKey.get(idempotencyKey);
       if (seen) {

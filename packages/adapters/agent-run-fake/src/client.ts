@@ -87,8 +87,8 @@ export interface FakeAgentRunOptions {
   retentionDays?: number;
 }
 
-/** A fake answer of the output schema: the agent sets the fields the script gives. */
-export const DEFAULT_FAKE_FEATURES: Feature[] = [...FEATURES];
+/** Agent Plane's features today: every feature but `identity.on-behalf-of` (R-7). A test of a person's run lists it. */
+export const DEFAULT_FAKE_FEATURES: Feature[] = FEATURES.filter((f) => f !== "identity.on-behalf-of");
 
 interface StoredRun {
   id: string;
@@ -262,7 +262,7 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
       status,
       ...(r.req.requestedBy ? { requestedBy: r.req.requestedBy.toLowerCase() } : {}),
       ...(r.req.correlationId ? { correlationId: r.req.correlationId } : {}),
-      identity: { mode: "service" },
+      identity: r.req.identity ?? { mode: "service" },
       metadata: r.req.metadata ?? {},
       input: r.req.input,
       ...(r.model ? { model: r.model } : {}),
@@ -350,6 +350,12 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
       calls.push("submit");
       checkIdempotencyKey(idempotencyKey);
       const req = parseRunRequest(body);
+      if (req.identity?.mode === "on-behalf-of" && !features.includes("identity.on-behalf-of")) {
+        throw new AgentRunError(
+          "unsupported_feature",
+          `identity.mode "on-behalf-of": this host runs an agent's work only`,
+        );
+      }
       const agent = agents.find((a) => a.id === req.agent);
       if (!agent || agent.personas.length === 0)
         throw new AgentRunError("unknown_agent", `there is no agent "${req.agent}"`);

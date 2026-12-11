@@ -1,0 +1,44 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "branch",
+    "commit",
+    "pullRequest"
+  ],
+  "properties": {
+    "branch": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 250,
+      "description": "The branch you pushed."
+    },
+    "commit": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "description": "The full id of the commit you pushed."
+    },
+    "pullRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "number"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 500,
+          "description": "The draft pull request's web URL."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The pull request's number."
+        }
+      }
+    }
+  }
+}

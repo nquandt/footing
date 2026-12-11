@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { handleRunWebhook } from "@footing/agent-tasks";
 import { createAgentRunClient } from "@footing/cli/judge";
+import { connectorRepoAccess } from "@footing/cli/repo-access";
 import { loadConfig, resolvePath } from "@footing/config";
 import { fetchHttpClient } from "@footing/http-fetch";
 import { devIdentityProvider } from "@footing/identity-dev";
@@ -13,8 +14,10 @@ import { openSqliteStore } from "@footing/store-sqlite";
 import web from "@footing/web/index.html";
 import { createApp } from "./app.ts";
 import { blobCliStore, cliStoreFromEnv, STORAGE_RESOURCE } from "./cli-release.ts";
+import { createProposalService } from "./proposal-service.ts";
 import { startSchedule } from "./schedule.ts";
 import { startPlatformStatus } from "./status.ts";
+import { draftsOptIn } from "./teams.ts";
 import { footingVersion, versionInfo } from "./version.ts";
 import { webhookCaller } from "./webhook-caller.ts";
 
@@ -88,6 +91,48 @@ const cliStore = cliStoreFromEnv(process.env, (account, container) =>
     ),
   }),
 );
+// Drafts (Phase 3): the proposal service submits and polls the runs of `agent.propose` and reads the repos with
+// Footing's own connector access. No agent host (agent.client none): no Drafts.
+async function proposals() {
+  const secrets = envSecretStore();
+  const log = {
+    debug() {},
+    info() {},
+    warn: (m: string, d?: Record<string, unknown>) => console.warn(m, d ?? {}),
+    error: (m: string, d?: Record<string, unknown>) => console.error(m, d ?? {}),
+  };
+  const client = await createAgentRunClient(config.agent.client, { secrets, clock: systemClock, log });
+  const p = config.agent.propose;
+  const service = createProposalService({
+    store,
+    client,
+    access: connectorRepoAccess({ store, secrets, http: fetchHttpClient(), clock: systemClock, log }),
+    packs,
+    optedIn: draftsOptIn(config.teams, () => store.read.inventory()),
+    settings: {
+      owner: p.owner,
+      agent: p.agent,
+      persona: p.persona,
+      publishPersona: p.publishPersona,
+      branchPrefix: p.branchPrefix,
+      timeoutSeconds: p.timeoutSeconds,
+      perRepoDailyLimit: p.perRepoDailyLimit,
+      expireDays: p.expireDays,
+      requireOptIn: p.requireOptIn,
+      concurrency: config.agent.concurrency.propose,
+      prPollMinutes: p.prPollMinutes,
+      rulePacks: config.agent.judge.rulePacks,
+    },
+    now: () => new Date(),
+    log: (m, d) => console.warn(m, d),
+  });
+  // The poller: one pass at a time; a failed pass is logged and the next one tries again.
+  setInterval(() => {
+    service.tick().catch((err) => console.error("proposal poller failed", { error: String(err) }));
+  }, p.pollSeconds * 1000);
+  return service;
+}
+
 const app = createApp({
   version: info,
   store,
@@ -99,6 +144,7 @@ const app = createApp({
   teams: config.teams,
   runWebhook: await runWebhook(),
   cli: cliStore,
+  proposals: await proposals(),
 });
 
 const server = Bun.serve({

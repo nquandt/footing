@@ -306,7 +306,11 @@ describe("refusals, as Agent Plane answers them", () => {
     ["skills", { ...req, skills: [] }, "unsupported_feature"],
     ["output.schema", { ...req, output: { schema: {} } }, "unsupported_feature"],
     ["workspace", { ...req, workspace: {} }, "unsupported_feature"],
-    ["on-behalf-of", { ...req, identity: { mode: "on-behalf-of" } }, "unsupported_feature"],
+    [
+      "on-behalf-of (not listed by default)",
+      { ...req, identity: { mode: "on-behalf-of", subject: "u" } },
+      "unsupported_feature",
+    ],
     ["an unknown agent", { ...req, agent: "nope" }, "unknown_agent"],
     ["an unknown persona", { ...req, persona: "nope" }, "invalid_request"],
     ["a conversation persona", { ...req, persona: "chat" }, "invalid_request"],

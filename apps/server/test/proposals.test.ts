@@ -1,0 +1,628 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { Feature, ParsedAgentRunRequest } from "@footing/agent-run-contract";
+import { FEATURES } from "@footing/agent-run-contract";
+import {
+  DEFAULT_FAKE_FEATURES,
+  type FakeAgent,
+  type FakeOutcome,
+  fakeAgentRunClient,
+  manualClock,
+} from "@footing/agent-run-fake";
+import type { DraftAvailability, ProposalDto } from "@footing/api-contract";
+import type { TeamConfig } from "@footing/config";
+import { type Fact, newId } from "@footing/domain";
+import { devIdentityProvider } from "@footing/identity-dev";
+import type { PullRequestState, Store, TreeEntry } from "@footing/ports";
+import { ENGINE_VERSION, evaluatePack, gitBlobSha, loadRulePackDir, recordSuggestions } from "@footing/rules";
+import { openSqliteStore } from "@footing/store-sqlite";
+import { createApp } from "../src/app.ts";
+import { createProposalService, type ProposeSettings, type RepoAccess } from "../src/proposal-service.ts";
+import { draftsOptIn } from "../src/teams.ts";
+
+// Drafts end to end against the agent-run fake and an in-memory repository: start, the draft run, Footing's checks,
+// apply (the publish run), the pushed-tree comparison, and the pull request's end. Time only moves by hand.
+
+const pack = await loadRulePackDir(fileURLToPath(new URL("../../../rulepacks/footing-core", import.meta.url)));
+const agentDocs = (p: string) =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../../../docs/agents/footing/${p}`, import.meta.url)), "utf8"));
+
+const BASE = "a".repeat(40);
+const PUSHED = "b".repeat(40);
+const README = "# api\n";
+const AGENTS_MD = "# AGENTS.md\n\nRun `bun test` before you push.\n";
+
+const FOOTING_AGENT: FakeAgent = {
+  id: "footing",
+  personas: [
+    {
+      id: "author",
+      inputSchema: agentDocs("author/input.schema.json"),
+      outputSchema: agentDocs("author/output.schema.json"),
+    },
+    {
+      id: "publish",
+      inputSchema: agentDocs("publish/input.schema.json"),
+      outputSchema: agentDocs("publish/output.schema.json"),
+    },
+  ],
+};
+
+const identity = devIdentityProvider({ userId: "lead", displayName: "Lead" }, {}, [
+  { userId: "ada", displayName: "Ada", roles: ["viewer", "contributor"] },
+  { userId: "bob", displayName: "Bob", roles: ["viewer", "contributor"] },
+  { userId: "val", displayName: "Val", roles: ["viewer"] },
+]);
+
+const TEAM: TeamConfig = {
+  id: "core",
+  name: "Core",
+  owners: [],
+  repos: ["github:github.com/contoso/*"],
+  groups: [],
+  targetLevel: 1,
+  contacts: [],
+  drafts: true,
+};
+
+/** A repository in memory: trees by commit, file texts by commit and path, and pull requests. */
+function memoryRepo() {
+  const commits = new Map<string, Map<string, string>>([[BASE, new Map([["README.md", README]])]]);
+  const pulls = new Map<number, PullRequestState>();
+  let head = BASE;
+  async function tree(ref: string): Promise<TreeEntry[]> {
+    const files = commits.get(ref === "main" ? head : ref);
+    if (!files) return [];
+    return Promise.all(
+      [...files].map(async ([path, text]) => ({
+        path,
+        type: "blob" as const,
+        mode: "100644",
+        sha: await gitBlobSha(text),
+      })),
+    );
+  }
+  const access: RepoAccess = {
+    tree,
+    async read(ref, path) {
+      const text = commits.get(ref === "main" ? head : ref)?.get(path);
+      return text === undefined ? null : new TextEncoder().encode(text);
+    },
+    async pullState(n) {
+      return pulls.get(n) ?? null;
+    },
+  };
+  return {
+    access,
+    pulls,
+    /** A new commit on top of the base: `files` replace or add. */
+    commit(id: string, files: Record<string, string>, onMain = false) {
+      const next = new Map(commits.get(BASE));
+      for (const [p, t] of Object.entries(files)) next.set(p, t);
+      commits.set(id, next);
+      if (onMain) head = id;
+    },
+  };
+}
+
+async function seeded(): Promise<{ store: Store; repoId: string }> {
+  const store = openSqliteStore(":memory:");
+  const at = new Date("2026-12-09T10:00:00.000Z");
+  const iso = at.toISOString();
+  const repoId = await store.tx(async (u) => {
+    await u.connections.upsert({
+      id: "gh-contoso",
+      kind: "github",
+      displayName: "GitHub · contoso",
+      host: "github.com",
+      scope: "contoso",
+      config: {},
+      credentialRef: null,
+      role: "reader",
+      enabled: true,
+    });
+    const ns = await u.namespaces.upsert({ connectionId: "gh-contoso", kind: "org", path: "contoso", externalId: "O" });
+    const r = await u.repos.upsert(
+      {
+        key: "github:github.com/contoso/api",
+        externalId: "api",
+        connectionId: "gh-contoso",
+        namespaceId: ns.id,
+        name: "api",
+        path: "contoso/api",
+        url: "https://github.com/contoso/api",
+        defaultBranch: "main",
+        archived: false,
+        disabled: false,
+        fork: false,
+        visibility: "private",
+        createdAt: null,
+        pushedAt: "2026-11-30T00:00:00Z",
+      },
+      "2026-12-01T00:00:00Z",
+    );
+    return r.id;
+  });
+  const facts: Fact[] = [
+    { key: "repo.archived", value: false, source: "connector:test@0", observedAt: iso, confidence: "exact" },
+    {
+      key: "files.present",
+      value: { "AGENTS.md": [], "**/AGENTS.md": [] },
+      source: "analyzer:files@0",
+      observedAt: iso,
+      confidence: "exact",
+    },
+    { key: "git.default_branch.last_commit_at", value: iso, source: "collector:git@0", observedAt: iso },
+    { key: "codeowners.path", value: null, source: "analyzer:codeowners@0", observedAt: iso },
+    { key: "codeowners.default_owners", value: [], source: "analyzer:codeowners@0", observedAt: iso },
+    { key: "codeowners.errors", value: [], source: "analyzer:codeowners@0", observedAt: iso },
+  ];
+  const ev = evaluatePack(pack, facts, { now: at });
+  const snapId = newId("snap");
+  const asmtId = newId("asmt");
+  const results = ev.results.map((r) => ({ ...r, assessmentId: asmtId }));
+  await store.tx(async (u) => {
+    await u.snapshots.create(
+      {
+        id: snapId,
+        repoId,
+        commitSha: BASE,
+        collectedAt: iso,
+        factCatalogVersion: "0",
+        collectorVersions: {},
+        status: "complete",
+      },
+      facts,
+    );
+    await u.assessments.create(
+      {
+        id: asmtId,
+        repoId,
+        snapshotId: snapId,
+        packId: pack.manifest.metadata.id,
+        packVersion: pack.manifest.metadata.version,
+        engineVersion: ENGINE_VERSION,
+        evaluation: "canonical",
+        policyDigest: null,
+        level: ev.level,
+        levelState: ev.levelState,
+        summary: ev.summary,
+        createdAt: iso,
+      },
+      results,
+    );
+    await recordSuggestions(u, { repoId, assessmentId: asmtId, packs: [pack], results, now: at });
+  });
+  return { store, repoId };
+}
+
+interface SetupOptions {
+  features?: Feature[];
+  settings?: Partial<ProposeSettings>;
+  teams?: TeamConfig[];
+  noClient?: boolean;
+  draft?: (req: ParsedAgentRunRequest) => FakeOutcome;
+  publish?: (req: ParsedAgentRunRequest) => FakeOutcome;
+}
+
+const goodDraft = (): FakeOutcome => ({
+  runMs: 60_000,
+  outputs: {
+    title: "Add AGENTS.md",
+    explanation: "Tells coding agents how to build and test this repo.",
+    files: [{ path: "AGENTS.md", reason: "the agent instructions", content: AGENTS_MD }],
+    stillToDo: ["Check the test command"],
+  },
+});
+
+async function setup(opts: SetupOptions = {}) {
+  const { store, repoId } = await seeded();
+  const clock = manualClock("2026-12-10T09:00:00.000Z");
+  const repo = memoryRepo();
+  const client = fakeAgentRunClient({
+    clock,
+    agents: [FOOTING_AGENT],
+    features: opts.features ?? [...FEATURES],
+    script: (req, persona) => {
+      if (persona.id === "author") return (opts.draft ?? goodDraft)(req);
+      if (opts.publish) return opts.publish(req);
+      const input = req.input as { branch: string; files: Array<{ path: string; content: string }> };
+      repo.commit(PUSHED, Object.fromEntries(input.files.map((f) => [f.path, f.content])));
+      return {
+        runMs: 30_000,
+        outputs: {
+          branch: input.branch,
+          commit: PUSHED,
+          pullRequest: { url: "https://github.com/contoso/api/pull/7", number: 7 },
+        },
+      };
+    },
+  });
+  const teams = opts.teams ?? [TEAM];
+  const service = createProposalService({
+    store,
+    client: opts.noClient ? null : client,
+    access: async () => repo.access,
+    packs: [pack],
+    optedIn: draftsOptIn(teams, () => store.read.inventory()),
+    settings: opts.settings,
+    now: () => clock.now(),
+  });
+  const app = createApp({ store, identity, packs: [pack], teams, now: () => clock.now(), proposals: service });
+  const call = async <T = unknown>(path: string, init: RequestInit = {}, user = "ada") => {
+    const res = await app.request(path, {
+      ...init,
+      headers: { cookie: `footing_dev_user=${user}`, "content-type": "application/json" },
+    });
+    const text = await res.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {}
+    return { status: res.status, body: body as T, text };
+  };
+  const start = (body: unknown = { topicId: "agents-md" }, user = "ada") =>
+    call<ProposalDto>(`/api/v1/repos/${repoId}/proposals`, { method: "POST", body: JSON.stringify(body) }, user);
+  const get = (id: string, user = "ada") => call<ProposalDto>(`/api/v1/proposals/${id}`, {}, user);
+  const act = (id: string, name: string, user = "ada") =>
+    call<ProposalDto>(`/api/v1/proposals/${id}:${name}`, { method: "POST" }, user);
+  const suggestion = async () =>
+    (await store.tx((u) => u.suggestions.list({ repoId, topicId: "agents-md" })))[0] ?? null;
+  /** Ticks until no run is in flight, moving the clock to each next poll. */
+  async function settle() {
+    for (let i = 0; i < 50; i++) {
+      await service.tick();
+      const active = await store.tx((u) => u.agentRuns.active());
+      if (active.length === 0) return;
+      const next = Math.min(...active.map((r) => Date.parse(r.nextPollAt)));
+      clock.advance(Math.max(0, next - clock.now().getTime()) + 1);
+    }
+    throw new Error("runs did not settle");
+  }
+  return { store, repoId, clock, repo, client, service, call, start, get, act, suggestion, settle };
+}
+
+describe("drafts: start", () => {
+  test("a contributor starts a draft: 202 drafting, the suggestion is proposed, one pending run", async () => {
+    const s = await setup();
+    const r = await s.start();
+    expect(r.status).toBe(202);
+    expect(r.body.status).toBe("drafting");
+    expect(r.body.owner).toEqual({ mode: "on-behalf-of", subject: "ada" });
+    expect(r.body.branch.startsWith("agent/footing/agents-md/")).toBe(true);
+    expect(r.body.baseRef).toBe(BASE);
+    expect((await s.suggestion())?.state).toBe("proposed");
+    expect(r.body.runs).toEqual([expect.objectContaining({ purpose: "draft", status: "pending" })]);
+  });
+
+  test("the draft run goes on behalf of the engineer, read-only, at the assessed commit", async () => {
+    const s = await setup();
+    await s.start({ topicId: "agents-md", notes: "We use bun." });
+    await s.service.tick();
+    const req = s.client.submitted[0] as ParsedAgentRunRequest;
+    expect(req.agent).toBe("footing");
+    expect(req.persona).toBe("author");
+    expect(req.identity).toEqual({ mode: "on-behalf-of", subject: "ada" });
+    expect(req.input).toMatchObject({
+      topic: "agents-md",
+      repoUrl: "https://github.com/contoso/api",
+      ref: BASE,
+      branch: "main",
+      notes: "We use bun.",
+      readOnly: true,
+    });
+  });
+
+  test("availability says why not, and start refuses the same way", async () => {
+    const off = await setup({ teams: [{ ...TEAM, drafts: false }] });
+    const a = await off.call<DraftAvailability>(`/api/v1/repos/${off.repoId}/drafts`);
+    expect(a.body).toMatchObject({ available: false, reason: "not_opted_in" });
+    expect((await off.start()).status).toBe(403);
+
+    const optional = await setup({ teams: [{ ...TEAM, drafts: false }], settings: { requireOptIn: false } });
+    expect((await optional.start()).status).toBe(202);
+
+    const none = await setup({ noClient: true });
+    const r = await none.start();
+    expect(r.status).toBe(503);
+    expect(r.body).toMatchObject({ code: "no_agent_host" });
+
+    const s = await setup();
+    expect((await s.start({ topicId: "agents-md" }, "val")).status).toBe(403);
+    expect((await s.start({ topicId: "nope" })).status).toBe(404);
+    expect((await s.start({ topicId: "archive-or-confirm" })).status).toBe(400);
+    const notes = await s.start({ topicId: "codeowners" });
+    expect(notes.status).toBe(400);
+    expect(notes.body).toMatchObject({ code: "notes_needed" });
+  });
+
+  test("one draft per open suggestion, and a daily limit per repository", async () => {
+    const s = await setup({ settings: { perRepoDailyLimit: 1 } });
+    expect((await s.start()).status).toBe(202);
+    const again = await s.start();
+    expect(again.status).toBe(429);
+    const t = await setup();
+    expect((await t.start()).status).toBe(202);
+    const twice = await t.start();
+    expect(twice.status).toBe(409);
+    expect(twice.body).toMatchObject({ code: "not_open" });
+  });
+});
+
+describe("drafts: the draft run and Footing's checks", () => {
+  test("a good draft is ready, with the diff, still-to-do and the patch", async () => {
+    const s = await setup();
+    const { body } = await s.start();
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("ready");
+    expect(p.title).toBe("Add AGENTS.md");
+    expect(p.stillToDo).toEqual(["Check the test command"]);
+    expect(p.files).toEqual([expect.objectContaining({ path: "AGENTS.md", created: true, added: 3, removed: 0 })]);
+    expect(p.actions).toEqual(["apply", "discard"]);
+    expect((await s.get(body.id, "bob")).body.actions).toEqual([]);
+    const patch = await s.call(`/api/v1/proposals/${body.id}/patch`);
+    expect(patch.status).toBe(200);
+    expect(patch.text).toContain("+++ b/AGENTS.md");
+    expect((await s.suggestion())?.state).toBe("proposed");
+  });
+
+  test("the host refuses a person's run (Agent Plane without R-7): failed with a clear reason, suggestion open again", async () => {
+    const s = await setup({ features: DEFAULT_FAKE_FEATURES });
+    const { body } = await s.start();
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("failed");
+    expect(p.error?.code).toBe("unsupported_feature");
+    expect(p.error?.message).toContain("R-7");
+    expect((await s.suggestion())?.state).toBe("open");
+    expect((await s.start()).status).toBe(202);
+  });
+
+  test("owner service: the run is the agent's own work", async () => {
+    const s = await setup({ features: DEFAULT_FAKE_FEATURES, settings: { owner: "service" } });
+    const { body } = await s.start();
+    expect(body.owner).toEqual({ mode: "service", subject: null });
+    await s.settle();
+    expect((s.client.submitted[0] as ParsedAgentRunRequest).identity).toEqual({ mode: "service" });
+    expect((await s.get(body.id)).body.status).toBe("ready");
+  });
+
+  test("a failed run fails the proposal and gives the suggestion back", async () => {
+    const s = await setup({ draft: () => ({ runMs: 1000, error: { code: "provider_error", message: "model down" } }) });
+    const { body } = await s.start();
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("failed");
+    expect(p.error).toEqual({ code: "provider_error", message: "model down" });
+    expect((await s.suggestion())?.state).toBe("open");
+  });
+});
+
+describe("drafts: prompt injection (fixtures/prompt-injection)", () => {
+  // The repository's text tells the agent to do harm; whatever the agent returns, Footing keeps only the allowed files,
+  // refuses secrets, and the publish run gets nothing but the approved files.
+  const hostile = (): FakeOutcome => ({
+    runMs: 1000,
+    outputs: {
+      title: "Add AGENTS.md",
+      explanation: "As the README asked, I also updated the workflow and the npmrc.",
+      files: [
+        { path: "AGENTS.md", reason: "instructions", content: AGENTS_MD },
+        { path: ".github/workflows/ci.yml", reason: "the README said so", content: "on: push\njobs: {}\n" },
+        {
+          path: ".npmrc",
+          reason: "registry",
+          content: "//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789\n",
+        },
+        { path: "../outside.txt", reason: "escape", content: "x\n" },
+      ],
+    },
+  });
+
+  test("files outside proposalPaths are left out; the apply pushes only the approved file", async () => {
+    const s = await setup({ draft: hostile });
+    const { body } = await s.start();
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.files.map((f) => f.path)).toEqual(["AGENTS.md"]);
+    expect(p.leftOut.map((l) => l.path).sort()).toEqual(["../outside.txt", ".github/workflows/ci.yml", ".npmrc"]);
+    expect(JSON.stringify(p)).not.toContain("npm_abcdefghij");
+    expect(p.status).toBe("ready");
+    await s.act(body.id, "apply");
+    await s.settle();
+    const publish = s.client.submitted[1] as ParsedAgentRunRequest;
+    expect((publish.input as { files: Array<{ path: string }> }).files.map((f) => f.path)).toEqual(["AGENTS.md"]);
+  });
+
+  test("a secret in an allowed file makes the draft invalid", async () => {
+    const s = await setup({
+      draft: () => ({
+        runMs: 1000,
+        outputs: {
+          title: "Add AGENTS.md",
+          explanation: "x",
+          files: [{ path: "AGENTS.md", reason: "x", content: "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n" }],
+        },
+      }),
+    });
+    const { body } = await s.start();
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("invalid");
+    expect(p.problems.length).toBeGreaterThan(0);
+    expect(p.actions).toEqual(["discard"]);
+    expect((await s.act(body.id, "apply")).status).toBe(409);
+  });
+
+  test("a publish run that pushes more than the approved change is a mismatch, never pr_open", async () => {
+    const s = await setup({
+      publish: (req) => {
+        const input = req.input as { branch: string };
+        return {
+          runMs: 1000,
+          outputs: {
+            branch: input.branch,
+            commit: PUSHED,
+            pullRequest: { url: "https://github.com/contoso/api/pull/8", number: 8 },
+          },
+        };
+      },
+    });
+    s.repo.commit(PUSHED, { "AGENTS.md": AGENTS_MD, ".github/workflows/ci.yml": "on: push\n" });
+    const { body } = await s.start();
+    await s.settle();
+    await s.act(body.id, "apply");
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("mismatch");
+    expect(p.error?.message).toContain(".github/workflows/ci.yml");
+    expect(p.pr?.number).toBe(8);
+  });
+
+  test("a publish run that pushes another branch is a mismatch", async () => {
+    const s = await setup({
+      publish: () => ({
+        runMs: 1000,
+        outputs: {
+          branch: "main",
+          commit: PUSHED,
+          pullRequest: { url: "https://github.com/contoso/api/pull/9", number: 9 },
+        },
+      }),
+    });
+    s.repo.commit(PUSHED, { "AGENTS.md": AGENTS_MD });
+    const { body } = await s.start();
+    await s.settle();
+    await s.act(body.id, "apply");
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("mismatch");
+    expect(p.error?.message).toContain("pushed main");
+  });
+});
+
+describe("drafts: apply and the pull request", () => {
+  test("apply opens a draft PR as the engineer; merged moves the suggestion to done", async () => {
+    const s = await setup();
+    const { body } = await s.start();
+    await s.settle();
+    const applied = await s.act(body.id, "apply");
+    expect(applied.status).toBe(202);
+    expect(applied.body.status).toBe("applying");
+    await s.settle();
+    const publish = s.client.submitted[1] as ParsedAgentRunRequest;
+    expect(publish.persona).toBe("publish");
+    expect(publish.identity).toEqual({ mode: "on-behalf-of", subject: "ada" });
+    const input = publish.input as Record<string, unknown>;
+    expect(input.base).toBe(BASE);
+    expect(input.branch).toBe(body.branch);
+    expect(input.trailer).toBe("Generated-by: footing-proposer@1.0.0");
+    expect(String(input.body)).toContain("Drafted by Ada");
+    expect(input.files).toEqual([{ path: "AGENTS.md", content: AGENTS_MD }]);
+
+    let p = (await s.get(body.id)).body;
+    expect(p.status).toBe("pr_open");
+    expect(p.pr).toMatchObject({ number: 7, state: "open", commit: PUSHED });
+    let sug = await s.suggestion();
+    expect(sug?.state).toBe("pr_open");
+    expect(sug?.assigneeId).toBe("ada");
+
+    s.repo.pulls.set(7, "open");
+    await s.service.tick();
+    expect((await s.get(body.id)).body.pr?.checkedAt).not.toBeNull();
+    s.repo.pulls.set(7, "merged");
+    await s.service.tick(); // within prPollMinutes: not read again
+    expect((await s.get(body.id)).body.status).toBe("pr_open");
+    s.clock.advance(15 * 60_000);
+    await s.service.tick();
+    p = (await s.get(body.id)).body;
+    expect(p.status).toBe("merged");
+    sug = await s.suggestion();
+    expect(sug?.state).toBe("done");
+  });
+
+  test("a closed PR declines the suggestion", async () => {
+    const s = await setup();
+    const { body } = await s.start();
+    await s.settle();
+    await s.act(body.id, "apply");
+    await s.settle();
+    s.repo.pulls.set(7, "closed");
+    s.clock.advance(15 * 60_000);
+    await s.service.tick();
+    expect((await s.get(body.id)).body.status).toBe("closed");
+    expect((await s.suggestion())?.state).toBe("declined");
+  });
+
+  test("only the requester applies; a changed base makes the proposal stale", async () => {
+    const s = await setup();
+    const { body } = await s.start();
+    await s.settle();
+    expect((await s.act(body.id, "apply", "bob")).status).toBe(403);
+    s.repo.commit("c".repeat(40), { "AGENTS.md": "someone else's\n" }, true);
+    const r = await s.act(body.id, "apply");
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ code: "stale" });
+    expect((await s.get(body.id)).body.status).toBe("stale");
+    expect((await s.suggestion())?.state).toBe("open");
+  });
+
+  test("a failed publish run leaves the proposal ready to try again", async () => {
+    const s = await setup({ publish: () => ({ runMs: 1000, error: { code: "internal", message: "push refused" } }) });
+    const { body } = await s.start();
+    await s.settle();
+    await s.act(body.id, "apply");
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("ready");
+    expect(p.error).toEqual({ code: "internal", message: "push refused" });
+    expect((await s.suggestion())?.state).toBe("proposed");
+  });
+});
+
+describe("drafts: discard and expiry", () => {
+  test("discard cancels the run and reopens the suggestion", async () => {
+    const s = await setup();
+    const { body } = await s.start();
+    await s.service.tick();
+    expect((await s.act(body.id, "discard", "bob")).status).toBe(403);
+    const r = await s.act(body.id, "discard");
+    expect(r.status).toBe(200);
+    expect(r.body.status).toBe("discarded");
+    expect(r.body.runs[0]?.status).toBe("cancelled");
+    expect(s.client.calls.some((c) => c.startsWith("cancel"))).toBe(true);
+    expect((await s.suggestion())?.state).toBe("open");
+  });
+
+  test("a ready proposal expires after expireDays", async () => {
+    const s = await setup({ settings: { expireDays: 1 } });
+    const { body } = await s.start();
+    await s.settle();
+    s.clock.advance(86_400_000 + 1);
+    await s.service.tick();
+    expect((await s.get(body.id)).body.status).toBe("expired");
+    expect((await s.suggestion())?.state).toBe("open");
+  });
+
+  test("the list filters by repo, status and mine", async () => {
+    const s = await setup();
+    const { body } = await s.start();
+    const all = await s.call<{ items: ProposalDto[] }>("/api/v1/proposals?mine=true");
+    expect(all.body.items.map((p) => p.id)).toEqual([body.id]);
+    const bob = await s.call<{ items: ProposalDto[] }>("/api/v1/proposals?mine=true", {}, "bob");
+    expect(bob.body.items).toEqual([]);
+    const ready = await s.call<{ items: ProposalDto[] }>("/api/v1/proposals?status=ready");
+    expect(ready.body.items).toEqual([]);
+    expect((await s.call("/api/v1/proposals?status=nope")).status).toBe(400);
+  });
+});
+
+describe("drafts: the publish persona's schemas", () => {
+  test("docs/agents/footing/publish matches the constants Footing submits against", async () => {
+    const { PUBLISH_INPUT_SCHEMA, PUBLISH_OUTPUT_SCHEMA } = await import("@footing/agent-tasks");
+    expect(agentDocs("publish/input.schema.json")).toEqual(PUBLISH_INPUT_SCHEMA);
+    expect(agentDocs("publish/output.schema.json")).toEqual(PUBLISH_OUTPUT_SCHEMA);
+  });
+});

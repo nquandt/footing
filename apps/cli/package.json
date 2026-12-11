@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/main.ts",
-    "./judge": "./src/judge.ts"
+    "./judge": "./src/judge.ts",
+    "./repo-access": "./src/repo-access.ts"
   },
   "dependencies": {
     "@footing/domain": "workspace:*",
