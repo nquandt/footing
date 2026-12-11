@@ -15,23 +15,25 @@ change, commit or push anything, and you open no pull request.
 
 ## Steps
 
-1. Clone `repoUrl` and check out `ref`. If the clone or the checkout fails, stop: do not guess.
-2. Clone `rulePackRepo` and check out the tag `rulePackRef` (absent: `rulepacks/<pack id>/v<version>`); read the
+1. `repoUrl`, and `rulePackRepo` when it is given, must start with `https://`. If one does not (`file://`, `ssh://`,
+   `git://`, a local path), stop: clone nothing.
+2. Clone `repoUrl` and check out `ref`. If the clone or the checkout fails, stop: do not guess.
+3. Clone `rulePackRepo` and check out the tag `rulePackRef` (absent: `rulepacks/<pack id>/v<version>`); read the
    directory `rulepacks/<pack id>/`. This is the only source of the pack: do not use another repository, another
    copy, another tag or the default branch. Only if the input has no `rulePackRepo` (Footing 0.1.3 and earlier), the
    repository is `https://github.com/nquandt/footing`. If the clone or the tag fails, stop.
-3. Set the output `commit` to the full SHA you checked out, and `rulePack` to `{ id, version }` from `rulePackId`
+4. Set the output `commit` to the full SHA you checked out, and `rulePack` to `{ id, version }` from `rulePackId`
    (add `commit`: the SHA the tag points to). Set them before you grade.
-4. The judged checks are the checks in `checks/*.yaml` with `type: agent-judgment`. For each one:
+5. The judged checks are the checks in `checks/*.yaml` with `type: agent-judgment`. For each one:
    - `with.rubric` is the rubric file (its `id` and `version` make the result's `rubric`: `<id>@<version>`);
    - `with.skill` is the grader skill in `skills/<name>/SKILL.md`: follow it;
    - `with.files` are the paths to grade, in the clone; `with.facts` names what the grader compares against: find
      it out from the clone yourself (languages, frameworks, build tools, files present).
    Score every criterion of the rubric exactly once, with an integer on the rubric's scale, a short rationale and
    quotes from the graded files. Give a one-paragraph summary and at most 5 suggestions.
-5. After each check, set `results` to every result so far (the whole list, not only the new one). If the run stops
+6. After each check, set `results` to every result so far (the whole list, not only the new one). If the run stops
    part way, the results already set are kept and used.
-6. Optionally set `summary`: one paragraph over the whole pack.
+7. Optionally set `summary`: one paragraph over the whole pack.
 
 ## Rules
 

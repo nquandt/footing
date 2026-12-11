@@ -1,11 +1,22 @@
 #!/usr/bin/env bun
-import { createHash } from "node:crypto";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type AssessOptions, type AssessOutcome, assessRepos, summaryLine } from "./assess.ts";
-import { connectionFromSeed, discoverConnection, seedConnections } from "./discover.ts";
+import pkg from "../package.json" with { type: "json" };
+import { type AssessOptions, assessRepos } from "./assess.ts";
+import { assessPath, printOutcomes } from "./assess-local.ts";
+import { discoverConnection, seedConnections } from "./discover.ts";
+import {
+  doctorCmd,
+  judgeCmd,
+  type LocalFlags,
+  type LocalOverrides,
+  loginCmd,
+  proposeCmd,
+  runToolsCmd,
+} from "./local/commands.ts";
 import { reportDetail, reportTable } from "./report.ts";
 import { createRuntime, loadPacks, type Runtime } from "./runtime.ts";
+
+export const VERSION: string = pkg.version;
 
 const USAGE = `footing: repo health, locally
 
@@ -20,16 +31,36 @@ Usage:
   footing assess <path> [--force] [--rejudge]   discover + assess one local checkout (no tokens needed)
   footing report [--json]                       print the inventory with the latest results
 
+On this computer, with the GitHub Copilot CLI (no server, no cloud; any git checkout):
+  footing judge <path> [--practice <topic>] [--rejudge]
+                                                grade the checkout's last commit with the judge agent; the
+                                                results go to ~/.footing/runs/<repo>/ (or --out <dir>)
+  footing propose <path> --practice <topic> [--notes <text>] [--push] [--pr]
+                                                let the author agent make the practice's change on a new
+                                                branch footing/<topic>-<id> (one commit; your checkout is
+                                                not touched); --push pushes it, --pr opens a draft PR (gh)
+  footing doctor [--live]                       check git, gh and the Copilot CLI (--live: one test prompt)
+  footing login                                 sign in to GitHub Copilot (the Copilot CLI's login)
+
 Options:
   -c, --config <file>   config file (default: $FOOTING_CONFIG or ./footing.config.yaml)
       --db <file>       SQLite file (default: store.path from config, .data/footing.db)
+      --runner <name>   judge/propose: where the agent works: worktree (default; a git worktree here)
+      --model <id>      judge/propose: the Copilot model (default: the Copilot CLI's)
+      --copilot <path>  the Copilot CLI (default: $FOOTING_COPILOT, copilot on PATH, gh copilot)
+      --agents <dir>    agent definitions from a checkout of the agents repository (default: built in)
+      --shell           judge/propose: let the agent run any shell command (default: read-only commands)
+      --keep            judge/propose: keep the run folder and the Copilot transcript
   -v, --verbose         log progress to stderr
+  -V, --version
   -h, --help`;
 
 export async function main(
   argv: string[],
   overrides?: Parameters<typeof createRuntime>[0]["overrides"],
+  local?: LocalOverrides,
 ): Promise<number> {
+  if (argv[0] === "__run-tools") return await runToolsCmd(argv[1]);
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -41,14 +72,48 @@ export async function main(
       force: { type: "boolean" },
       rejudge: { type: "boolean" },
       json: { type: "boolean" },
+      practice: { type: "string" },
+      runner: { type: "string" },
+      model: { type: "string" },
+      copilot: { type: "string" },
+      agents: { type: "string" },
+      out: { type: "string" },
+      notes: { type: "string" },
+      shell: { type: "boolean" },
+      keep: { type: "boolean" },
+      push: { type: "boolean" },
+      pr: { type: "boolean" },
+      live: { type: "boolean" },
       verbose: { type: "boolean", short: "v" },
+      version: { type: "boolean", short: "V" },
       help: { type: "boolean", short: "h" },
     },
   });
   const [command, ...rest] = positionals;
+  const print = local?.out ?? overrides?.out ?? console.log;
+  if (values.version) {
+    print(`footing ${VERSION}`);
+    return 0;
+  }
   if (values.help || !command) {
-    (overrides?.out ?? console.log)(USAGE);
+    print(USAGE);
     return values.help ? 0 : 2;
+  }
+  if (["judge", "propose", "doctor", "login"].includes(command)) {
+    const flags: LocalFlags = {
+      ...values,
+      ...(values.config ? { config: values.config } : {}),
+    };
+    const lo: LocalOverrides = { ...(overrides?.out ? { out: overrides.out } : {}), ...local };
+    try {
+      if (command === "doctor") return await doctorCmd(flags, lo);
+      if (command === "login") return await loginCmd(flags, lo);
+      const path = rest[0] ?? ".";
+      return command === "judge" ? await judgeCmd(path, flags, lo) : await proposeCmd(path, flags, lo);
+    } catch (err) {
+      print(`footing ${command}: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
   }
   const rt = createRuntime({ configPath: values.config, dbPath: values.db, verbose: values.verbose, overrides });
   try {
@@ -101,33 +166,6 @@ async function discoverCmd(rt: Runtime, only?: string): Promise<number> {
   return failed ? 1 : 0;
 }
 
-function printOutcomes(rt: Runtime, outcomes: AssessOutcome[], elapsedMs: number): number {
-  let failed = 0;
-  for (const o of outcomes) {
-    if (o.status === "deferred") rt.out(`${o.repoKey}: deferred until ${o.notBefore} (${o.error})`);
-    else if (!o.ok) {
-      failed++;
-      rt.out(`${o.repoKey}: not assessed: ${o.error}`);
-    }
-    if (o.oversize) rt.out(`${o.repoKey}: over collect.maxRepoBytes: collected from the API, not a clone`);
-    for (const p of o.problems) rt.log.warn("collect problem", { repo: o.repoKey, problem: p });
-    rt.log.info("collect", {
-      repo: o.repoKey,
-      status: o.status,
-      reason: o.reason,
-      mode: o.mode,
-      apiCalls: o.apiCalls,
-      notModified: o.apiNotModified,
-      gitRequests: o.gitRequests,
-      bytes: o.bytesFetched,
-      ms: o.durationMs,
-    });
-  }
-  rt.out(`assessed ${outcomes.filter((o) => o.ok).length} of ${outcomes.length} repo(s)`);
-  rt.out(summaryLine(outcomes, elapsedMs));
-  return failed ? 1 : 0;
-}
-
 async function assessCmd(rt: Runtime, opts: AssessOptions): Promise<number> {
   const t0 = performance.now();
   const { connectionId } = opts;
@@ -144,27 +182,9 @@ async function assessCmd(rt: Runtime, opts: AssessOptions): Promise<number> {
 }
 
 async function assessLocal(rt: Runtime, path: string, opts: Pick<AssessOptions, "force" | "rejudge">): Promise<number> {
-  const t0 = performance.now();
-  const abs = resolve(path);
-  const id = `local-${createHash("sha256").update(abs).digest("hex").slice(0, 8)}`;
-  const connection = connectionFromSeed(rt, {
-    id,
-    kind: "local",
-    role: "reader",
-    enabled: true,
-    config: { path: abs },
-    credentialRef: null,
-  });
-  await rt.store.tx((u) => u.connections.upsert(connection));
-  const d = await discoverConnection(rt, connection);
-  if (d.error) {
-    rt.out(`${abs}: ${d.error}`);
-    return 1;
-  }
-  const packs = await loadPacks(rt);
-  const code = printOutcomes(rt, await assessRepos(rt, packs, { ...opts, connectionId: id }), performance.now() - t0);
-  for (const row of await rt.store.read.inventory({ connectionId: id })) rt.out(reportDetail(row));
-  return code;
+  const r = await assessPath(rt, path, opts);
+  for (const row of await rt.store.read.inventory({ connectionId: r.connectionId })) rt.out(reportDetail(row));
+  return r.code;
 }
 
 async function reportCmd(rt: Runtime, json: boolean): Promise<number> {

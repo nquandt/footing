@@ -39,7 +39,9 @@ Code layout (layers point down only; `.dependency-cruiser.cjs` enforces it):
 - `packages/agent-run-contract`: the Agent Run API, matching Agent Plane's typed runs (zod schemas, the
   `AgentRunClient` port, `openapi.json`, Standard Webhooks helpers, the conformance suite and its registry files).
   Imports only zod, so another repo can run the suite; `bun run openapi` regenerates the
-  document. Adapters `agent-run-http` (also `bun run conformance --base-url <url>`) and `agent-run-fake`.
+  document. Adapters `agent-run-http` (also `bun run conformance --base-url <url>`), `agent-run-fake`, and `agent-run-local`
+  (the host of `footing judge`/`propose` on a developer's computer: git worktree + GitHub Copilot CLI, ADR-0022).
+  After a change to `docs/agents` or `rulepacks`, run `bun run embed` (the CLI embeds them; a test checks).
 - `apps/cli`, `apps/server` (Hono), `apps/web` (React, bundled by Bun's HTML import; imports only
   `api-contract`).
 - `rulepacks/footing-core`: the draft pack (data: checks, topics, rubrics, skills). `test/`: end-to-end test and fixture repos.

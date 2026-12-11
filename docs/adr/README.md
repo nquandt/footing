@@ -23,5 +23,6 @@
 | [0019](0019-collect-content-from-a-clone.md) | Collect content from a shallow clone; the API for discovery and platform facts | Proposed |
 | [0020](0020-built-ins-packs-plugins-and-strategies.md) | Built-in capabilities, shipped packs, plugins, and company and team strategies | Proposed |
 | [0021](0021-poc-deploys-like-the-platform-products.md) | The POC deploys like the platform's products: own resource group, tag releases | Accepted |
+| [0022](0022-local-judge-and-propose.md) | Judge and propose on the developer's computer, with the GitHub Copilot CLI | Proposed |
 
 New ADRs copy [`0000-template.md`](0000-template.md) and take the next number.

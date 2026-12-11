@@ -25,7 +25,8 @@
     "@footing/agent-tasks": "workspace:*",
     "@footing/agent-run-contract": "workspace:*",
     "@footing/agent-run-http": "workspace:*",
-    "@footing/agent-run-fake": "workspace:*"
+    "@footing/agent-run-fake": "workspace:*",
+    "@footing/agent-run-local": "workspace:*"
   },
   "bin": {
     "footing": "./src/main.ts"

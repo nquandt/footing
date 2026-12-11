@@ -88,6 +88,68 @@ a Payments engineer, a Web lead and a new engineer with no team.
 Options: `--config <file>`, `--db <file>`, `--connection <id>`, `--repo <key>`, `-v`. Settings can also
 come from env vars, e.g. `FOOTING_SERVER__PORT=9090`.
 
+## Run judge and propose locally
+
+Grade one repository on your computer with Footing's judge, and let Footing's author agent draft the fix on a
+branch. It works on any git checkout (GitHub, Azure DevOps, another remote, or none) and needs no Footing server,
+no config, no Azure: the agent definitions and the `footing-core` rule pack are built into the CLI, and the agent
+is the [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/use-copilot-agents/use-copilot-cli), signed in as
+you ([ADR-0022](docs/adr/0022-local-judge-and-propose.md), [spec](docs/specs/local-runs.md)).
+
+**Install.** You need `git` 2.30+, a GitHub Copilot plan, and the Copilot CLI:
+
+```sh
+npm install -g @github/copilot      # or: winget install GitHub.Copilot · brew install copilot-cli · gh copilot
+```
+
+Then the Footing CLI, built from a clone (Bun 1.3+) into one file on your `PATH`:
+
+```sh
+git clone https://github.com/nquandt/footing && cd footing
+bun install
+bun build --compile apps/cli/src/main.ts --outfile ~/.local/bin/footing
+#   Windows: --outfile $HOME/bin/footing.exe (a folder on your PATH)
+footing --version
+```
+
+The file needs no Bun and no clone to run. Or run from the clone without building: `bun apps/cli/src/main.ts ...`.
+Releases will ship the same binaries (windows-x64, linux-x64, darwin-arm64, darwin-x64) for download.
+
+**Check and sign in.**
+
+```sh
+footing doctor                      # git, gh, the Copilot CLI (--live: one test prompt)
+footing login                       # the Copilot CLI's sign-in, if it has none (a gh login also works)
+```
+
+**Judge.** Grades the last commit (uncommitted changes are not judged) and caches the verdict per commit:
+
+```sh
+footing judge ~/src/my-service                  # all judged checks; --practice agents-md for one practice
+footing judge . --rejudge                       # judge again, not from the cache
+```
+
+It prints each judged check with its score, summary and suggestions, and saves `judge.md`, `judgments.json` and
+`runs.json` in `~/.footing/runs/<repo>/<time>-judge-<commit>/` (or `--out <dir>`).
+
+**Propose.** Applies one practice (a topic of the rule pack) as one commit on a new branch:
+
+```sh
+footing propose ~/src/my-service --practice agents-md
+#   branch: footing/agents-md-3f9a2c
+git diff main..footing/agents-md-3f9a2c          # review it
+footing propose . --practice codeowners --push --pr   # push the branch and open a draft PR (gh, GitHub only)
+```
+
+Your checkout is not touched: the agent works in a separate worktree, and Footing (not the agent) makes the commit.
+No change, or a run that did not finish, leaves no branch. The proposal is saved as `proposal.md` next to the run.
+Run `footing judge` first to give the author the judge's suggestions.
+
+Options: `--model <id>` (a Copilot model), `--copilot <path>` (or `$FOOTING_COPILOT`), `--shell` (let the agent run
+any shell command; default: read and write files only), `--keep` (keep the run folder and the Copilot transcript),
+`--agents <dir>` (agent definitions from a checkout of the agents repository). Footing's folder is `~/.footing`
+(`$FOOTING_HOME`).
+
 ## Docs
 
 | | |

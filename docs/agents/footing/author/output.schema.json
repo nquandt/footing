@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "explanation", "files"],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 120,
+      "description": "The title of the change, for the commit and the pull request."
+    },
+    "explanation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "What the change does and why, for a reviewer (Markdown)."
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "Every file you created, changed or deleted, with the reason. Set it again after each change.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 300, "description": "Repo-relative path." },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 1000 }
+        }
+      }
+    },
+    "stillToDo": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "What a person still has to do that the change cannot (settings outside the repo, TODOs left).",
+      "items": { "type": "string", "maxLength": 500 }
+    }
+  }
+}

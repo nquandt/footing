@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { AgentRunClient } from "@footing/agent-run-contract";
 import type { JudgeService } from "@footing/agent-tasks";
@@ -7,10 +8,11 @@ import { gitCliClient } from "@footing/git-cli";
 import { budgetHttpClient, etagHttpClient, fetchHttpClient } from "@footing/http-fetch";
 import type { Clock, Connector, GitClient, HttpClient, Logger, SecretStore, Store } from "@footing/ports";
 import { systemClock } from "@footing/ports";
-import { loadRulePackDir, type RulePack } from "@footing/rules";
+import type { RulePack } from "@footing/rules";
 import { envSecretStore } from "@footing/secrets-env";
 import { openSqliteStore } from "@footing/store-sqlite";
 import { createAgentRunClient, createJudge } from "./judge.ts";
+import { bundledPacks, type PackSource, packFromDir } from "./local/assets.ts";
 import { connectorModules } from "./registry.ts";
 
 export const DEFAULT_PACK_DIR = fileURLToPath(new URL("../../../rulepacks/footing-core", import.meta.url));
@@ -102,12 +104,18 @@ export function createRuntime(opts: {
   };
 }
 
+/**
+ * The rule packs with their files: `rulepacks.paths` of the config, else the bundled packs (from the checkout when
+ * the CLI runs from source, else embedded in the binary).
+ */
+export function packSources(rt: Pick<Runtime, "loaded">): PackSource[] {
+  const paths = rt.loaded.config.rulepacks.paths;
+  if (paths.length > 0) return paths.map((p) => packFromDir(resolvePath(rt.loaded, p)));
+  return existsSync(DEFAULT_PACK_DIR) ? [packFromDir(DEFAULT_PACK_DIR)] : bundledPacks();
+}
+
 export async function loadPacks(rt: Runtime): Promise<RulePack[]> {
-  const paths =
-    rt.loaded.config.rulepacks.paths.length > 0
-      ? rt.loaded.config.rulepacks.paths.map((p) => resolvePath(rt.loaded, p))
-      : [DEFAULT_PACK_DIR];
-  return Promise.all(paths.map((p) => loadRulePackDir(p)));
+  return packSources(rt).map((s) => s.pack);
 }
 
 /** `http` defaults to the connection's budgeted client; collect passes a per-job counting wrapper of it. */

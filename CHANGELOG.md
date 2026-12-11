@@ -3,6 +3,20 @@
 Footing's releases. A release is a tag `v<version>` (the version in `package.json`); the POC deploys it
 ([deploy](docs/deploy.md#the-poc)). Rule packs have their own tags, `rulepacks/<id>/v<version>`.
 
+## Unreleased
+
+- CLI: `footing judge <path>` and `footing propose <path> --practice <topic>` run Footing's judge and a new author
+  agent on the developer's computer, for any git checkout (GitHub, Azure DevOps, another remote or none), with no
+  server, config, Agent Plane or Azure ([ADR-0022](docs/adr/0022-local-judge-and-propose.md), Proposed;
+  [local runs](docs/specs/local-runs.md)). A local Agent Run host (`packages/adapters/agent-run-local`) serves the
+  same typed runs (schemas, output tools over MCP, partial outputs, hints) with the GitHub Copilot CLI as the agent,
+  signed in as the developer, in a git worktree (`--runner worktree`; `sand` is reserved). `judge` saves
+  `judge.md`/`judgments.json` under `~/.footing/runs/`; `propose` commits the change on a new branch
+  `footing/<topic>-<id>` without touching the checkout, with optional `--push` and `--pr` (gh). Also `footing doctor`,
+  `footing login` and `footing --version`. New persona `author` in `docs/agents/footing` (to register in the agents
+  repository). The agent definitions and the bundled rule packs are embedded in the CLI (`bun run embed`), so
+  `bun build --compile` gives a standalone binary.
+
 ## 0.4.0 (2026-12-11)
 
 Footing on the platform dashboard: `GET /v1/version`, deploy registration and live status; long tables that keep

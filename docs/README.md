@@ -22,6 +22,7 @@
 | [Agent tasks](specs/agent-tasks.md) | Footing side: the `AgentRunClient` port, judge runs, propose runs, validation, skills |
 | [Agent host](specs/agent-host.md) | POC implementation for Propose: pi sandboxes, agent definitions, PAT connections, Copilot login linking |
 | [Improve flow](specs/improve-flow.md) | Suggestion → proposal → review → PR |
+| [Local runs](specs/local-runs.md) | `footing judge` and `footing propose` on a developer's computer: local Agent Run host, worktree runner, Copilot CLI |
 | [API](specs/api.md) | REST endpoints by phase, internal runner API |
 | [Web UI](specs/web-ui.md) | Lenses and screens |
 | [Storage](specs/storage.md) | Store port, SQLite, retention, backup |

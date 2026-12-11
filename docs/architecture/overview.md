@@ -240,7 +240,7 @@ footing/
       deploy-events/
     adapters/
       store-sqlite/
-      agent-run-http/   agent-run-fake/
+      agent-run-http/   agent-run-fake/   agent-run-local/
       queue-inprocess/  queue-azure-storage/
       secrets-env/      secrets-keyvault/
       identity-dev/     identity-easyauth/
