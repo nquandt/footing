@@ -31,7 +31,7 @@ Fixes from a security review before the repository goes public.
 Upgrade (operator steps; [deploy](docs/deploy.md#who-can-use-footing)):
 
 1. Decide who may use Footing before you deploy this release: without an app role or an allow list, a person gets
-   `403`. The POC's config sets `allowAnyTenantUser: true`, so its users keep access.
+   `403`. The POC's sign-in app has the three app roles, and its config sets `allowAnyTenantUser: false`.
 2. Entra (an owner of the sign-in app): add the app roles `Footing.Viewer`, `Footing.Contributor` and `Footing.Admin`
    (allowed member types: users/groups) and assign people or groups. Or list them in `identity.allowedPrincipals` /
    `identity.allowedGroups` (groups need the `groups` claim). Then remove `allowAnyTenantUser`.
