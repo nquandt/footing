@@ -405,6 +405,91 @@ tbody tr:hover {
 tbody th {
   font-weight: 500;
 }
+/* Long or wide tables (ScrollTable.tsx): the box scrolls both ways; the header row sticks to its top and the lead
+   columns (.sticky-1: the first; .sticky-2: a narrow first plus the second) stick to its left. The box's max height
+   leaves room for the app header (3.25rem, sticky) and a margin, so the box never slides under it. Sticky cells get
+   an opaque background (hover included) and a hairline shadow on the edge they scroll past; borders are drawn with
+   `separate` so they move with the sticky cells. */
+.table-scroll {
+  --sticky-lead: 2.5rem;
+  overflow: auto;
+  max-height: calc(100dvh - 3.25rem - 2rem);
+  overscroll-behavior-x: contain;
+}
+.table-scroll.bare {
+  border: none;
+}
+.table-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.table-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.table-scroll thead th {
+  top: 0;
+  z-index: 2;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.table-scroll.sticky-1 tr > :first-child,
+.table-scroll.sticky-2 tr > :first-child,
+.table-scroll.sticky-2 tr > :nth-child(2) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface-1);
+}
+.table-scroll.sticky-2 tr > :first-child {
+  width: var(--sticky-lead);
+  min-width: var(--sticky-lead);
+  max-width: var(--sticky-lead);
+  padding-right: 0;
+}
+.table-scroll.sticky-2 tr > :nth-child(2) {
+  left: var(--sticky-lead);
+}
+.table-scroll.sticky-1 tr > :first-child,
+.table-scroll.sticky-2 tr > :nth-child(2) {
+  box-shadow: inset -1px 0 0 var(--border);
+}
+.table-scroll tbody tr:hover > * {
+  background: var(--surface-2);
+}
+/* The top-left header cells sit above both the header row and the lead columns. */
+.table-scroll.sticky-1 thead tr > :first-child,
+.table-scroll.sticky-2 thead tr > :first-child,
+.table-scroll.sticky-2 thead tr > :nth-child(2) {
+  z-index: 3;
+  background: var(--surface-2);
+}
+.table-scroll.sticky-1 thead tr > :first-child,
+.table-scroll.sticky-2 thead tr > :nth-child(2) {
+  box-shadow:
+    inset -1px 0 0 var(--border),
+    inset 0 -1px 0 var(--border);
+}
+/* A long name: cut with an ellipsis (the full name is in its title), within a sensible width. */
+.cell-name {
+  min-width: 10rem;
+}
+.truncate {
+  display: inline-block;
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+@media (max-width: 720px) {
+  /* The app header wraps to two rows on a phone (about 5.25rem). */
+  .table-scroll {
+    max-height: calc(100dvh - 5.25rem - 1rem);
+  }
+  .truncate {
+    max-width: 12rem;
+  }
+}
 .tag {
   margin-left: 0.4rem;
   font-size: 0.75rem;

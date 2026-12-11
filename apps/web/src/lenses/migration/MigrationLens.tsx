@@ -2,6 +2,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useMigration } from "../../api/client.ts";
 import { download, fmtAgo, fmtDate, toCsv } from "../../ui/format.ts";
 import { LevelBadge } from "../../ui/Level.tsx";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { ErrorNote, Loading } from "../../ui/states.tsx";
 
 // Migration lens (web-ui.md#migration-phase-4): Azure DevOps repos with their project, last change and
@@ -112,7 +113,7 @@ export function MigrationLens() {
               </button>
             )}
           </div>
-          <div className="table-wrap">
+          <ScrollTable label="Repositories to move">
             <table>
               <thead>
                 <tr>
@@ -127,8 +128,8 @@ export function MigrationLens() {
               <tbody>
                 {items.map((i) => (
                   <tr key={i.id}>
-                    <th scope="row">
-                      <Link to="/repos/$repoId" params={{ repoId: i.id }}>
+                    <th scope="row" className="cell-name">
+                      <Link className="truncate" title={i.name} to="/repos/$repoId" params={{ repoId: i.id }}>
                         {i.name}
                       </Link>
                       {i.archived && <span className="tag">disabled</span>}
@@ -144,7 +145,7 @@ export function MigrationLens() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </>
       )}
     </section>

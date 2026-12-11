@@ -1,6 +1,7 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useConnections, useJobs } from "../../api/client.ts";
 import { fmtBytes, fmtDateTime, fmtMs } from "../../ui/format.ts";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { Empty, ErrorNote, Loading } from "../../ui/states.tsx";
 
 const route = getRouteApi("/admin/jobs");
@@ -47,7 +48,7 @@ export function AdminJobs() {
       {jobs.isError && <ErrorNote error={jobs.error} />}
       {jobs.data && jobs.data.items.length === 0 && <Empty>No collect jobs match.</Empty>}
       {jobs.data && jobs.data.items.length > 0 && (
-        <div className="table-wrap">
+        <ScrollTable label="Collect jobs">
           <table>
             <thead>
               <tr>
@@ -100,7 +101,7 @@ export function AdminJobs() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       )}
     </>
   );

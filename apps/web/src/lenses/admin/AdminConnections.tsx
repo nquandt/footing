@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useConnections } from "../../api/client.ts";
 import { fmtDateTime } from "../../ui/format.ts";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { Empty, ErrorNote, Loading } from "../../ui/states.tsx";
 
 export function AdminConnections() {
@@ -20,7 +21,7 @@ export function AdminConnections() {
         Connections are set in <code>footing.config.yaml</code>. The credential column shows where the secret is read
         from, never the secret.
       </p>
-      <div className="table-wrap">
+      <ScrollTable label="Connections">
         <table>
           <thead>
             <tr>
@@ -66,7 +67,7 @@ export function AdminConnections() {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollTable>
     </>
   );
 }

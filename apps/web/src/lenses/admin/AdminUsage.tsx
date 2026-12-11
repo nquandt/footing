@@ -1,5 +1,6 @@
 import { useUsage } from "../../api/client.ts";
 import { fmtBytes, fmtMs, fmtNum } from "../../ui/format.ts";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { Empty, ErrorNote, Loading, Tile } from "../../ui/states.tsx";
 
 // Usage: platform API calls and git traffic from the collect jobs (ADR-0019 decision 7). Model calls and
@@ -20,7 +21,7 @@ export function AdminUsage() {
         <Tile value={fmtBytes(t.bytesFetched)} label="Data fetched" />
         <Tile value={fmtMs(t.durationMs)} label="Collect time" hint="sum over jobs" />
       </div>
-      <div className="table-wrap">
+      <ScrollTable label="Usage by day">
         <table>
           <thead>
             <tr>
@@ -69,7 +70,7 @@ export function AdminUsage() {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollTable>
     </>
   );
 }

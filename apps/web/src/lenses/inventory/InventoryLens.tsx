@@ -5,6 +5,7 @@ import { useMe, usePackInfo, useRepos, useTeams } from "../../api/client.ts";
 import { download, fmtAgo, fmtDate, toCsv } from "../../ui/format.ts";
 import { LevelBadge } from "../../ui/Level.tsx";
 import { PinButton } from "../../ui/PinButton.tsx";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { STATUS_LOOK, STATUSES, type Status, StatusChip } from "../../ui/StatusChip.tsx";
 import { ErrorNote, Loading, NoData } from "../../ui/states.tsx";
 
@@ -295,7 +296,7 @@ export function InventoryLens() {
       {shown.length === 0 ? (
         <div className="empty">No repos match these filters.</div>
       ) : (
-        <div className="table-wrap">
+        <ScrollTable label="Repos" sticky={2}>
           <table>
             <thead>
               <tr>
@@ -327,8 +328,8 @@ export function InventoryLens() {
                     <td>
                       <PinButton repoId={r.id} name={r.name} />
                     </td>
-                    <th scope="row">
-                      <Link to="/repos/$repoId" params={{ repoId: r.id }}>
+                    <th scope="row" className="cell-name">
+                      <Link className="truncate" title={r.name} to="/repos/$repoId" params={{ repoId: r.id }}>
                         {r.name}
                       </Link>
                       {r.archived && <span className="tag">archived</span>}
@@ -379,7 +380,7 @@ export function InventoryLens() {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       )}
       <p className="small muted">* unconfirmed level: a check couldn't run, so the level may be higher.</p>
     </section>

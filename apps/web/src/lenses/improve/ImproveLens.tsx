@@ -12,6 +12,7 @@ import {
 } from "../../api/client.ts";
 import { fmtAgo } from "../../ui/format.ts";
 import { Markdown } from "../../ui/Markdown.tsx";
+import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { ErrorNote, Loading, NoData } from "../../ui/states.tsx";
 
 // Improve lens (web-ui.md#improve-phase-3): the server's suggestions (opportunities) grouped by topic, the
@@ -180,7 +181,7 @@ export function ImproveLens() {
               pull request under your name.
             </p>
             {selected && selected.rows.length > 0 ? (
-              <div className="table-wrap" style={{ border: "none" }}>
+              <ScrollTable label="Repositories for this practice" bare>
                 <table>
                   <thead>
                     <tr>
@@ -197,8 +198,8 @@ export function ImproveLens() {
                   <tbody>
                     {selected.rows.map(({ s, repo: r }) => (
                       <tr key={s.id}>
-                        <th scope="row">
-                          <Link to="/repos/$repoId" params={{ repoId: r.id }}>
+                        <th scope="row" className="cell-name">
+                          <Link className="truncate" title={r.name} to="/repos/$repoId" params={{ repoId: r.id }}>
                             {r.name}
                           </Link>
                         </th>
@@ -226,7 +227,7 @@ export function ImproveLens() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollTable>
             ) : (
               <p className="muted">None in this scope.</p>
             )}
@@ -243,7 +244,7 @@ export function ImproveLens() {
           <p className="small muted">
             Snoozed, won't adopt and declined opportunities stay here with their reasons until someone reopens them.
           </p>
-          <div className="table-wrap" style={{ border: "none" }}>
+          <ScrollTable label="Set aside" bare>
             <table>
               <thead>
                 <tr>
@@ -274,7 +275,7 @@ export function ImproveLens() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollTable>
         </details>
       )}
     </section>
