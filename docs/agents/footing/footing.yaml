@@ -22,6 +22,9 @@ environments:
     # cannot start runs as the Footing service.
     sandDeniesAgentPlaneAudience: true
     pools: [cloud-shared]
+# The most a persona may have (Agent Plane narrows the agent's, then the persona's): only `publish` pushes, on
+# branches under agent/footing/, and opens draft pull requests; `reader` and `author` stay read-only.
+capabilities: { git: push-branch, pullRequest: draft }
 runPersonas:
   - id: reader
     description: Grades one repository at one commit against the judged checks of one Footing rule pack.
@@ -49,6 +52,7 @@ runPersonas:
     output: publish/output.schema.json
     instructions: publish/preamble.md
     capabilities: { git: push-branch, pullRequest: draft }   # branches under agent/footing/ only; draft PRs only
+    tools: { shell: true, web: false, mcp: [github] }       # the pull-request tool; Sand's Git for the push
     limits: { timeoutSeconds: 1800, maxTurns: 30, hints: 3 }
 grants:
   - { upstream: github, maxTier: read, note: "Clone the repositories Footing judges, and the rule-pack repository (rulePackRepo)." }
