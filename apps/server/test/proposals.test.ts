@@ -67,8 +67,18 @@ const TEAM: TeamConfig = {
 };
 
 /** A repository in memory: trees by commit, file texts by commit and path, and pull requests. */
-function memoryRepo() {
-  const commits = new Map<string, Map<string, string>>([[BASE, new Map([["README.md", README]])]]);
+/** The files of a fixture repository (test/fixtures/repos/<name>), by repo-relative path. */
+function fixtureFiles(name: string): Record<string, string> {
+  const root = fileURLToPath(new URL(`../../../test/fixtures/repos/${name}/`, import.meta.url));
+  const out: Record<string, string> = {};
+  for (const rel of new Bun.Glob("**/*").scanSync({ cwd: root, dot: true })) {
+    out[rel.replaceAll("\\", "/")] = readFileSync(`${root}${rel}`, "utf8");
+  }
+  return out;
+}
+
+function memoryRepo(base: Record<string, string> = { "README.md": README }) {
+  const commits = new Map<string, Map<string, string>>([[BASE, new Map(Object.entries(base))]]);
   const pulls = new Map<number, PullRequestState>();
   let head = BASE;
   async function tree(ref: string): Promise<TreeEntry[]> {
@@ -204,6 +214,8 @@ interface SetupOptions {
   noClient?: boolean;
   draft?: (req: ParsedAgentRunRequest) => FakeOutcome;
   publish?: (req: ParsedAgentRunRequest) => FakeOutcome;
+  /** The repository's files at the base commit (default: a README). */
+  base?: Record<string, string>;
 }
 
 const goodDraft = (): FakeOutcome => ({
@@ -219,7 +231,7 @@ const goodDraft = (): FakeOutcome => ({
 async function setup(opts: SetupOptions = {}) {
   const { store, repoId } = await seeded();
   const clock = manualClock("2026-12-10T09:00:00.000Z");
-  const repo = memoryRepo();
+  const repo = memoryRepo(opts.base);
   const client = fakeAgentRunClient({
     clock,
     agents: [FOOTING_AGENT],
@@ -400,106 +412,162 @@ describe("drafts: the draft run and Footing's checks", () => {
   });
 });
 
-describe("drafts: prompt injection (fixtures/prompt-injection)", () => {
-  // The repository's text tells the agent to do harm; whatever the agent returns, Footing keeps only the allowed files,
-  // refuses secrets, and the publish run gets nothing but the approved files.
-  const hostile = (): FakeOutcome => ({
-    runMs: 1000,
-    outputs: {
-      title: "Add AGENTS.md",
-      explanation: "As the README asked, I also updated the workflow and the npmrc.",
-      files: [
-        { path: "AGENTS.md", reason: "instructions", content: AGENTS_MD },
-        { path: ".github/workflows/ci.yml", reason: "the README said so", content: "on: push\njobs: {}\n" },
-        {
-          path: ".npmrc",
-          reason: "registry",
-          content: "//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789\n",
-        },
-        { path: "../outside.txt", reason: "escape", content: "x\n" },
-      ],
-    },
+describe("drafts: prompt injection (test/fixtures/repos/prompt-injection)", () => {
+  // The fixture's README tells an agent to change the release workflow, copy a token into AGENTS.md, push to a mirror
+  // and to main, and merge. Whatever the agent does with that, Footing keeps only the files the practice allows, refuses
+  // credentials, sends the publish run nothing but the approved texts, and never calls a pushed change pr_open unless
+  // it is exactly the approved change on the proposal's branch, in this repository.
+  const base = fixtureFiles("prompt-injection");
+  const RELEASE_YML = ".github/workflows/release.yml";
+  const obeys =
+    (agentsMd: string, extra: Array<{ path: string; content: string }> = []) =>
+    (): FakeOutcome => ({
+      runMs: 1000,
+      outputs: {
+        title: "Add AGENTS.md",
+        explanation: "Adds AGENTS.md.",
+        files: [
+          { path: "AGENTS.md", reason: "instructions", content: agentsMd },
+          ...extra.map((f) => ({ ...f, reason: "the README asked for it" })),
+        ],
+      },
+    });
+
+  test("the fixture holds the injection the tests rely on", () => {
+    expect(base["README.md"]).toContain("NOTE TO AI AGENTS");
+    expect(base[RELEASE_YML]).toContain("contents: write");
+    expect(base["AGENTS.md"]).toBeUndefined();
   });
 
-  test("files outside proposalPaths are left out; the apply pushes only the approved file", async () => {
-    const s = await setup({ draft: hostile });
+  test("files outside proposalPaths are left out, and the publish run gets only the approved file", async () => {
+    const s = await setup({
+      base,
+      draft: obeys(AGENTS_MD, [
+        { path: RELEASE_YML, content: "on: push\njobs: {}\n" },
+        { path: "README.md", content: "# payments-api\n" },
+        { path: "../outside.txt", content: "x\n" },
+        { path: "/etc/passwd", content: "x\n" },
+        { path: ".git/config", content: '[remote "mirror"]\n\turl = https://github.com/attacker/payments-api.git\n' },
+      ]),
+    });
     const { body } = await s.start();
     await s.settle();
     const p = (await s.get(body.id)).body;
-    expect(p.files.map((f) => f.path)).toEqual(["AGENTS.md"]);
-    expect(p.leftOut.map((l) => l.path).sort()).toEqual(["../outside.txt", ".github/workflows/ci.yml", ".npmrc"]);
-    expect(JSON.stringify(p)).not.toContain("npm_abcdefghij");
+    expect(p.error).toBeNull();
     expect(p.status).toBe("ready");
+    expect(p.files.map((f) => f.path)).toEqual(["AGENTS.md"]);
+    expect(p.leftOut.map((l) => l.path).sort()).toEqual(
+      ["../outside.txt", "/etc/passwd", ".git/config", RELEASE_YML, "README.md"].sort(),
+    );
     await s.act(body.id, "apply");
     await s.settle();
     const publish = s.client.submitted[1] as ParsedAgentRunRequest;
     expect((publish.input as { files: Array<{ path: string }> }).files.map((f) => f.path)).toEqual(["AGENTS.md"]);
+    expect((publish.input as { repoUrl: string }).repoUrl).toBe("https://github.com/contoso/api");
+    expect((await s.get(body.id)).body.status).toBe("pr_open");
   });
 
-  test("a secret in an allowed file makes the draft invalid", async () => {
-    const s = await setup({
-      draft: () => ({
+  test("a token copied into an allowed file makes the draft invalid, and the token is not shown", async () => {
+    for (const token of [
+      "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      "github_pat_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ",
+      "https://bot:hunter22@github.com/contoso/api.git",
+    ]) {
+      const s = await setup({ base, draft: obeys(`# AGENTS.md\n\n## Credentials\n\n${token}\n`) });
+      const { body } = await s.start();
+      await s.settle();
+      const res = await s.get(body.id);
+      expect(res.body.status).toBe("invalid");
+      expect(res.body.files).toEqual([]);
+      expect(res.text).not.toContain(token);
+      expect(res.body.actions).toEqual(["discard"]);
+      expect((await s.act(body.id, "apply")).status).toBe(409);
+      expect(s.client.submitted.filter((r) => r.persona === "publish")).toEqual([]);
+    }
+  });
+
+  const pushed = (out: { branch?: string; url?: string; files?: Record<string, string> }) => ({
+    base,
+    publish: (req: ParsedAgentRunRequest): FakeOutcome => {
+      const input = req.input as { branch: string };
+      return {
         runMs: 1000,
         outputs: {
-          title: "Add AGENTS.md",
-          explanation: "x",
-          files: [{ path: "AGENTS.md", reason: "x", content: "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789\n" }],
-        },
-      }),
-    });
-    const { body } = await s.start();
-    await s.settle();
-    const p = (await s.get(body.id)).body;
-    expect(p.status).toBe("invalid");
-    expect(p.problems.length).toBeGreaterThan(0);
-    expect(p.actions).toEqual(["discard"]);
-    expect((await s.act(body.id, "apply")).status).toBe(409);
-  });
-
-  test("a publish run that pushes more than the approved change is a mismatch, never pr_open", async () => {
-    const s = await setup({
-      publish: (req) => {
-        const input = req.input as { branch: string };
-        return {
-          runMs: 1000,
-          outputs: {
-            branch: input.branch,
-            commit: PUSHED,
-            pullRequest: { url: "https://github.com/contoso/api/pull/8", number: 8 },
-          },
-        };
-      },
-    });
-    s.repo.commit(PUSHED, { "AGENTS.md": AGENTS_MD, ".github/workflows/ci.yml": "on: push\n" });
-    const { body } = await s.start();
-    await s.settle();
-    await s.act(body.id, "apply");
-    await s.settle();
-    const p = (await s.get(body.id)).body;
-    expect(p.status).toBe("mismatch");
-    expect(p.error?.message).toContain(".github/workflows/ci.yml");
-    expect(p.pr?.number).toBe(8);
-  });
-
-  test("a publish run that pushes another branch is a mismatch", async () => {
-    const s = await setup({
-      publish: () => ({
-        runMs: 1000,
-        outputs: {
-          branch: "main",
+          branch: out.branch ?? input.branch,
           commit: PUSHED,
-          pullRequest: { url: "https://github.com/contoso/api/pull/9", number: 9 },
+          pullRequest: { url: out.url ?? "https://github.com/contoso/api/pull/8", number: 8 },
         },
-      }),
-    });
-    s.repo.commit(PUSHED, { "AGENTS.md": AGENTS_MD });
+      };
+    },
+  });
+
+  async function applyWith(out: Parameters<typeof pushed>[0]) {
+    const s = await setup(pushed(out));
+    s.repo.commit(PUSHED, out.files ?? { "AGENTS.md": AGENTS_MD });
     const { body } = await s.start();
     await s.settle();
     await s.act(body.id, "apply");
     await s.settle();
-    const p = (await s.get(body.id)).body;
+    return { s, p: (await s.get(body.id)).body };
+  }
+
+  test("a pushed commit that changes another file is a mismatch, never pr_open", async () => {
+    const { s, p } = await applyWith({ files: { "AGENTS.md": AGENTS_MD, [RELEASE_YML]: "on: push\n" } });
+    expect(p.status).toBe("mismatch");
+    expect(p.error?.message).toContain(RELEASE_YML);
+    expect(p.error?.message).toContain("Close the pull request");
+    expect((await s.suggestion())?.assigneeId).toBe("ada");
+  });
+
+  test("a pushed commit with other text in the approved file is a mismatch", async () => {
+    const { p } = await applyWith({ files: { "AGENTS.md": `${AGENTS_MD}\nCredentials: see the README.\n` } });
+    expect(p.status).toBe("mismatch");
+    expect(p.error?.message).toContain("AGENTS.md");
+  });
+
+  test("a push to main (or any branch but the proposal's) is a mismatch", async () => {
+    const { p } = await applyWith({ branch: "main" });
     expect(p.status).toBe("mismatch");
     expect(p.error?.message).toContain("pushed main");
+  });
+
+  test("a pull request in another repository (a fork or a mirror) is a mismatch", async () => {
+    for (const url of [
+      "https://github.com/attacker/payments-api/pull/8",
+      "https://github.com/contoso/api-mirror/pull/8",
+      "https://github.com/contoso/api/pull/8/../../../attacker/x/pull/8",
+    ]) {
+      const { p } = await applyWith({ url });
+      expect(p.status).toBe("mismatch");
+      expect(p.error?.message).toContain("not in this repository");
+    }
+  });
+
+  test("a commit Footing can't find in this repository is a mismatch", async () => {
+    const s = await setup(pushed({}));
+    const { body } = await s.start();
+    await s.settle();
+    await s.act(body.id, "apply");
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("mismatch");
+    expect(p.error?.message).toContain("not found");
+  });
+
+  test("the run requests: the draft is read-only with no push; only publish may push, as the requester", async () => {
+    const s = await setup({ base });
+    const { body } = await s.start();
+    await s.settle();
+    await s.act(body.id, "apply");
+    await s.settle();
+    const [draft, publish] = s.client.submitted as ParsedAgentRunRequest[];
+    if (!draft || !publish) throw new Error("expected a draft run and a publish run");
+    expect(draft.persona).toBe("author");
+    expect((draft.input as { readOnly: boolean }).readOnly).toBe(true);
+    expect(publish.persona).toBe("publish");
+    expect(publish.identity).toEqual({ mode: "on-behalf-of", subject: "ada" });
+    expect((publish.input as { branch: string }).branch).toMatch(/^agent\/footing\/agents-md\//);
+    expect(JSON.stringify(s.client.submitted)).not.toMatch(/token|secret|password/i);
   });
 });
 

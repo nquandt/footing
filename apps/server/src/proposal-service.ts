@@ -665,6 +665,11 @@ export function createProposalService(deps: ProposalServiceDeps) {
     };
     const problems: string[] = [];
     if (branch !== branchOf(p)) problems.push(`pushed ${branch}, not ${branchOf(p)}`);
+    // The pull request must be in this repository (not a fork or a mirror the run was talked into).
+    const repo = await deps.store.tx((u) => u.repos.get(p.repoId));
+    const home = repo ? `${repo.url.replace(/\/+$/, "").toLowerCase()}/pull/` : null;
+    if (!home || !pullRequest.url.toLowerCase().startsWith(home) || !/^\d+$/.test(pullRequest.url.slice(home.length)))
+      problems.push(`the pull request ${pullRequest.url} is not in this repository`);
     const access = await repoAccess(p.repoId);
     if (!access) problems.push("Footing can't read the pushed commit to compare it");
     else {

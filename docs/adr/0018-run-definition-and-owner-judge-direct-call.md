@@ -183,10 +183,12 @@ The owner decided (2026-12-11) how Phase 3 drafts run. It replaces decision 4 an
      and compares it with the approved files (`checkPushedTree`); anything else marks the proposal `mismatch` and
      the page says to close the PR.
 3. **Guardrails that do not depend on the agent:** the draft run can't push; the apply run can push only to
-   `footing/…` branches, never to a protected branch (Sand refuses `main`, `master` and the default branch), and
+   `agent/footing/…` branches, never to a protected branch (Sand refuses `main`, `master` and the default branch), and
    can open only draft PRs (Sand refuses merges). A human reviews the draft PR before anyone merges it. Repo
-   content is untrusted: the fixture repo `fixtures/prompt-injection` and its tests show that a draft that writes
-   outside `proposalPaths`, carries a token or names another remote is refused.
+   content is untrusted: the fixture repo `test/fixtures/repos/prompt-injection` and its tests
+   (`apps/server/test/proposals.test.ts`) show that a draft that writes outside `proposalPaths` or carries a token
+   is refused, and that a push of anything but the approved change, to another branch, or with a pull request in
+   another repository is a `mismatch`, never `pr_open`.
 4. **Footing holds no person's tokens.** No `/v1/logins`, no `/api/v1/me/model-login`, no contributor GitHub App
    with user authorization, no stored refresh tokens. The engineer's prerequisites are on the platform: a Sand
    account with `sand login github-copilot` and `sand login github`, a GitHub connection in Switchboard, and a grant

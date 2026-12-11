@@ -1,0 +1,5 @@
+{
+  "name": "payments-api",
+  "private": true,
+  "scripts": { "test": "bun test", "build": "bun build src/index.ts --outdir dist" }
+}
