@@ -41,7 +41,7 @@ sequenceDiagram
   W->>S: POST /proposals/{id}:apply
   S->>A: POST /v1/runs (persona publish, identity on-behalf-of + subject)
   A->>X: write approved files, commit with Generated-by trailer
-  X->>P: push footing/<topic>/<id> (engineer's Git login), draft PR as the engineer
+  X->>P: push agent/footing/<topic>/<id> (engineer's Git login), draft PR as the engineer
   S->>P: read pushed tree → checkPushedTree
   loop PR tracking (poll)
     S->>P: pull request state
@@ -63,7 +63,7 @@ sequenceDiagram
    generation is kept for audit.
 5. **Apply.** Shows the branch, the PR title and who the PR is from: the engineer, as a **draft PR**. The server
    checks the approved files are unchanged at the default branch's head, then an apply run (persona `publish`, as the
-   engineer) commits exactly the approved files on `footing/<topic>/<proposal-short-id>` with the trailer
+   engineer) commits exactly the approved files on `<branchPrefix><topic>/<proposal-short-id>` (`agent.propose.branchPrefix`, `agent/footing/` on Agent Plane: its session policy lets the agent push only there) with the trailer
    `Generated-by: footing-proposer@<version>`, pushes through Sand and opens the draft PR. Footing checks the pushed
    tree against the approved files. The engineer becomes the suggestion's **assignee**: the owner of this improvement
    until the PR is merged or closed. A person reviews the PR and marks it ready; Footing never merges.

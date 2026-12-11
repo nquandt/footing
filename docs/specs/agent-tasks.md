@@ -173,7 +173,7 @@ pull requests `draft`):
 
 | Request part | Value |
 | --- | --- |
-| `input` | `{ repoUrl, base, branch: "footing/<topic>/<short-id>", title, body, trailer: "Generated-by: footing-proposer@<version>", files: [{ path, content }] }` |
+| `input` | `{ repoUrl, base, branch: "<branchPrefix><topic>/<short-id>", title, body, trailer: "Generated-by: footing-proposer@<version>", files: [{ path, content }] }` |
 | `output.schema` | `{ branch, commit, pullRequest: { url, number } }` |
 
 Before the run the server checks that the approved files are unchanged at the default branch's head (else the

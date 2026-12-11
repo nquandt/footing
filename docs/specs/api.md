@@ -64,11 +64,12 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 | `GET /api/v1/repos/{id}/suggestions` | opportunities | viewer | 3 |
 | `GET /api/v1/suggestions?state=&topic=&repo=` | opportunities across repos (the Improve lens) | viewer | 3 |
 | `POST /api/v1/suggestions/{id}:snooze` · `:wont-adopt` · `:reopen` · `:assign` · `:unassign` | suggestion state; assignee = the person owning the improvement | contributor | 3 |
-| `POST /api/v1/repos/{id}/proposals` `{ topicId, notes? }` | start a Draft: an agent run owned per `agent.propose.owner` (`on-behalf-of` the engineer by default). `202` with the proposal; `403 drafts_off` when the team has not opted in, `429 proposal_limit` at the per-repo daily limit | contributor | 3 |
+| `POST /api/v1/repos/{id}/proposals` `{ topicId, notes? }` | start a Draft: an agent run owned per `agent.propose.owner` (`on-behalf-of` the engineer by default). `202` with the proposal; `403 not_opted_in` when no team that owns the repo has opted in, `429 limit_reached` at the per-repo daily limit, `400 notes_needed` for a draft-with-input topic without notes, `409 not_open` when the suggestion is not open, `503 no_agent_host` when the deployment has no agent host | contributor | 3 |
+| `GET /api/v1/repos/{id}/drafts` | can the caller start a Draft here: `{ available, reason, detail, owner, remaining }` (the web app shows the reason) | viewer | 3 |
 | `GET /api/v1/proposals` (`?repo=`, `?status=`, `?mine=true`) | proposals, newest first | viewer | 3 |
 | `GET /api/v1/proposals/{id}` | status, run status, explanation, files with Footing's diff and reason, files left out, still to do, validation problems, PR | viewer | 3 |
 | `GET /api/v1/proposals/{id}/patch` | the validated change as a unified diff, for the local path | viewer | 3 |
-| `POST /api/v1/proposals/{id}:apply` | start the apply run: push `footing/<topic>/<short-id>` and open a draft PR as the run's owner | contributor (the requester) | 3 |
+| `POST /api/v1/proposals/{id}:apply` | start the apply run: push `<branchPrefix><topic>/<short-id>` (`agent/footing/` on Agent Plane) and open a draft PR as the run's owner | contributor (the requester) | 3 |
 | `POST /api/v1/proposals/{id}:discard` | drop a proposal that is not applied; the suggestion opens again | contributor (the requester) | 3 |
 | `GET /api/v1/migration` | ADO → GitHub status rollup and list | viewer | 4 |
 | `PUT /api/v1/repos/{id}/migration` | manual status / link | admin | 4 |
