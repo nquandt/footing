@@ -3,7 +3,19 @@
 
 const ENCODING = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-export type IdPrefix = "conn" | "ns" | "repo" | "snap" | "asmt" | "job" | "use" | "sug" | "audit" | "prop" | "run";
+export type IdPrefix =
+  | "conn"
+  | "ns"
+  | "repo"
+  | "snap"
+  | "asmt"
+  | "job"
+  | "use"
+  | "sug"
+  | "audit"
+  | "prop"
+  | "run"
+  | "claim";
 
 export function ulid(timeMs: number = Date.now(), random: Uint8Array = randomBytes(10)): string {
   let time = "";

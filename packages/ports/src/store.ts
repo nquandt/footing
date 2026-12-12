@@ -9,6 +9,7 @@ import type {
   Namespace,
   Proposal,
   ProposalStatus,
+  RepoClaim,
   Repository,
   RulePackVersion,
   Snapshot,
@@ -42,8 +43,30 @@ export interface UnitOfWork {
   runSignals: RunSignalRepo;
   suggestions: SuggestionRepo;
   proposals: ProposalRepo;
-  agentRuns: AgentRunRepo;
   audit: AuditRepo;
+  claims: ClaimRepo;
+  handles: HandleRepo;
+}
+
+/**
+ * Claims of the `manual` ownership source (docs/specs/ownership.md): at most one active claim per repo (the store
+ * refuses a second); ended claims stay as history.
+ */
+export interface ClaimRepo {
+  /** Insert, or replace the stored one with the same id. Throws when a second active claim would exist for a repo. */
+  put(c: RepoClaim): Promise<void>;
+  /** The repo's active claim, or null. */
+  active(repoId: string): Promise<RepoClaim | null>;
+  /** Every active claim. */
+  listActive(): Promise<RepoClaim[]>;
+  /** Every claim of a repo, active and ended, newest first. */
+  history(repoId: string): Promise<RepoClaim[]>;
+}
+
+/** The CODEOWNERS handle a person typed last, per platform (`github`, `azure-devops`), for the next form. */
+export interface HandleRepo {
+  get(userId: string, platform: string): Promise<string | null>;
+  set(userId: string, platform: string, handle: string, at: string): Promise<void>;
 }
 
 /**
