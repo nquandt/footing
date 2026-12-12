@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.6.0
+
 - Deploy: an optional `agentPlaneIdentityId` attaches a separate user-assigned identity for Agent Plane calls and sets
   `FOOTING_AGENT_PLANE_CLIENT_ID`; the POC prefers it and falls back to `FOOTING_ID_CLIENT_ID` when it is unset.
 
