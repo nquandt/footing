@@ -60,10 +60,3 @@ connections:
       organization: nquandt
       projects: ["footing-test"]
       auth: { type: managed-identity, clientId: env:FOOTING_AZURE_DEVOPS_CLIENT_ID }
-
-# The test repos opt in to drafts (Phase 3), so an engineer with the contributor role gets the Draft button on them.
-teams:
-  - id: footing-test
-    name: Footing test repos
-    repos: ["github:github.com/nquandt/footing-test-*", "azure-devops:dev.azure.com/nquandt/footing-test/*"]
-    drafts: true
