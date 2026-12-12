@@ -15,9 +15,9 @@ identity: { kind: easyauth, allowAnyTenantUser: false }
 schedule: { everyHours: 6, firstAfterMinutes: 5 }
 collect: { mode: clone }
 # The judge: an Agent Plane run of the agent footing, persona reader (docs/specs/agent-tasks.md#judge-footing-judge).
-# footing-id calls Agent Plane with the app role AgentPlane.Invoke; Footing sends rulePacks.repo and the tag (the default
-# scheme rulepacks/<id>/v<version>) in each run's input, and the run reads the rule pack there. No webhooks: the judge
-# polls.
+# The POC uses footing-agentplane-id for AgentPlane.Invoke when configured; otherwise this client falls back to
+# FOOTING_ID_CLIENT_ID (footing-id). Footing sends rulePacks.repo and the tag (default scheme rulepacks/<id>/v<version>)
+# in each run's input, and the run reads the pack there. No webhooks: the judge polls.
 agent:
   client:
     kind: http
@@ -26,7 +26,7 @@ agent:
     baseUrl: https://agentplane.example.invalid
     auth:
       type: managed-identity
-      clientId: env:FOOTING_ID_CLIENT_ID
+      clientId: env:FOOTING_AGENT_PLANE_CLIENT_ID|env:FOOTING_ID_CLIENT_ID
       audience: api://01175ea4-8d3f-4c46-a958-80e578e1d1dd
   judge:
     agent: footing

@@ -29,6 +29,7 @@ first deploy), `<suffix>` the first 8 hex of `sha256("<sub>/<rg>")` (the script 
 | Who may use Footing | app roles of the sign-in app, or Entra group and object IDs ([Who can use Footing](#who-can-use-footing)) | | `identity.allowedGroups`, `identity.allowedPrincipals` |
 | The Footing config | a YAML file you write from [`deploy/poc/footing.config.yaml`](../deploy/poc/footing.config.yaml) ([The config](#the-config)) | `footingConfig`, a path relative to the profile (flag `--footing-config`) | |
 | Agent Plane URL and audience | the Agent Plane deployment that runs the judge ([Identities](#identities)) | optional `agentPlaneUrl` (`FOOTING_AGENT_PLANE_URL`): replaces `agent.client.baseUrl`, so a config in a repository can hold a placeholder (a `.invalid` host, which stops the deploy until the URL is given) | `agent.client.baseUrl`, `agent.client.auth.audience` |
+| Agent Plane identity | existing user-assigned identity for `AgentPlane.Invoke`; the POC uses `footing-agentplane-id`; empty: `footing-id` | optional `agentPlaneIdentityId`, resource ID (`FOOTING_AGENT_PLANE_IDENTITY_ID`) | `agent.client.auth.clientId` tries `env:FOOTING_AGENT_PLANE_CLIENT_ID`, then `env:FOOTING_ID_CLIENT_ID` |
 | Rule-pack repository | the repository that holds `rulepacks/<id>/` and its tags `rulepacks/<id>/v<version>` | | `agent.judge.rulePacks.repo` (and `.tag`) |
 | GitHub App ID, key id, installation ID | your GitHub App ([GitHub App](#github-app)) | `githubAppId`, `githubAppKeyId`, `githubAppInstallationId` (`FOOTING_GITHUB_APP_*`) | a `github` connection with `auth: { type: app }` |
 | Azure DevOps identity | the shared Basic managed identity ([Azure DevOps](#azure-devops-with-a-managed-identity)); empty: `footing-id` | `azureDevOpsIdentityId`, a resource ID (`FOOTING_AZURE_DEVOPS_IDENTITY_ID`, flag `--azure-devops-identity`) | an `azure-devops` connection with `auth: { type: managed-identity }` |
@@ -53,12 +54,13 @@ Required: `resourceGroup`, `location`, `tenantId`; for an app deploy also `clien
   "githubAppId": "<App ID>",
   "githubAppKeyId": "https://footingkv<suffix>.vault.azure.net/keys/footing-reader/<version>",
   "azureDevOpsIdentityId": "/subscriptions/<sub>/resourceGroups/<identity rg>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>",
+  "agentPlaneIdentityId": "/subscriptions/<sub>/resourceGroups/<identity rg>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>",
   "webhookCallerClientIds": []
 }
 ```
 
-The POC's is [`deploy/poc/profile.json`](../deploy/poc/profile.json); its tenant, sign-in app, admins, GitHub App and
-Agent Plane URL come from the workflow's environment.
+The POC's is [`deploy/poc/profile.json`](../deploy/poc/profile.json); its tenant, sign-in app, admins, GitHub App,
+Agent Plane URL and optional Agent Plane identity come from the workflow's environment.
 
 ## The config
 
@@ -75,6 +77,9 @@ from [`deploy/poc/footing.config.yaml`](../deploy/poc/footing.config.yaml): chan
 required: Footing sends it, and the pack's tag (`agent.judge.rulePacks.tag`, default `rulepacks/{id}/v{version}`), in
 each judge run's input, and the judge reads the pack there. Every pack version Footing assesses with must have that
 tag in that repository ([rule packs](specs/rule-packs.md)).
+
+For the POC, `agent.client.auth.clientId` uses ordered `env:` refs: `FOOTING_AGENT_PLANE_CLIENT_ID` first, then
+`FOOTING_ID_CLIENT_ID`. Existing config files that refer only to `env:FOOTING_ID_CLIENT_ID` keep their current behavior.
 
 To run the image elsewhere, mount a config and set `FOOTING_CONFIG` (see the [`Dockerfile`](../Dockerfile)).
 
@@ -126,19 +131,24 @@ Contributor of the group; the base deploy makes role assignments, so it needs Ow
 
 | Identity | What it does | Where it lives |
 | --- | --- | --- |
-| `footing-id` | The container app's identity: pulls the image, signs with the GitHub App key in Key Vault, calls Agent Plane (`agent.client.auth`, app role `AgentPlane.Invoke`) | Footing's resource group (base deploy) |
+| `footing-id` | The container app's base identity: pulls the image, signs with the GitHub App key in Key Vault, reads the CLI release, and reads Azure DevOps when no separate ADO identity is set. It remains the Sand `footing` agent identity in the POC. | Footing's resource group (base deploy) |
+| Agent Plane identity | The container app's identity for `agent.client.auth`; its client ID gets a token for the `AgentPlane.Invoke` app role. The POC uses `footing-agentplane-id`. | Existing user-assigned identity, optionally in another resource group |
 | The judge's identity | The Sand identity the agent `footing` (persona `reader`) runs as: it clones the judged repositories and the rule-pack repository | One **shared** identity, `footing-id` style (below) |
 | The Azure DevOps identity | Reads Azure DevOps for the inventory and, through Sand's Git proxy, for the judge's clones | One managed identity with a **Basic** seat, shared with Sand (below); may be in another resource group |
 
 **The judge runs as one shared identity.** The agent `footing` has one environment identity
-(`environments.<env>.entraAgentId` and the Sand identity it maps to, in the Agent Plane registry): the same managed
-identity the Footing service calls Agent Plane with (the POC uses `footing-id`), or another one the team shares. It
-needs read access to every judged repository and to the rule-pack repository, and those organizations in Sand's
-repository list. Because a sandbox of that identity could otherwise get a token for Agent Plane and start runs as the
-Footing service, Sand's deployment denies Agent Plane's audience to every sandbox: the Sand deploy profile's
+(`environments.<env>.entraAgentId` and the Sand identity it maps to, in the Agent Plane registry): in the POC this is
+`footing-id`. It needs read access to every judged repository and to the rule-pack repository, and those organizations
+in Sand's repository list. Because a sandbox of that identity could otherwise get a token for Agent Plane and start
+runs as the Footing service, Sand's deployment denies Agent Plane's audience to every sandbox: the Sand deploy profile's
 `tokenAudienceDeny` (`SAND_TOKEN_AUDIENCE_DENY`) lists Agent Plane's audience in both forms, its identifier URI and its
 app ID (Sand `docs/agent-identity.md`, "Token audiences"). The agent definition records it with
 `sandDeniesAgentPlaneAudience: true`.
+
+**Agent Plane calls use a separate service identity.** Set `agentPlaneIdentityId` to the resource ID of the existing
+user-assigned identity; the template attaches it and sets `FOOTING_AGENT_PLANE_CLIENT_ID`. Assign `AgentPlane.Invoke`
+to that identity. Empty: the POC's config falls back to `footing-id` through `FOOTING_ID_CLIENT_ID`. Like the Azure
+DevOps identity, it may live in another resource group; the deploy principal needs "Managed Identity Operator" on it.
 
 **One Basic Azure DevOps identity serves Sand and Footing.** No second seat: the same user-assigned managed identity
 is Sand's Azure DevOps Git credential and Footing's inventory reader.

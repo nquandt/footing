@@ -24,7 +24,7 @@ agent:
   client:                              # AgentRunClient: Agent Plane's /v1/runs (Judge and Propose); default { kind: none }
     kind: http                         # http | none (judged checks read unknown)
     baseUrl: https://<agent plane>
-    auth: { type: managed-identity, clientId: env:FOOTING_ID_CLIENT_ID, audience: api://<agent plane app> }
+    auth: { type: managed-identity, clientId: env:FOOTING_AGENT_PLANE_CLIENT_ID|env:FOOTING_ID_CLIENT_ID, audience: api://<agent plane app> }
     # or { type: api-key, secretRef: env:AGENT_RUN_TOKEN } (a local host) or { type: none }
   judge:                               # docs/specs/agent-tasks.md#judge-footing-judge
     agent: footing                     # the agent on Agent Plane (platform ADR 0013)
@@ -78,13 +78,17 @@ Plane or a local host (`auth: { type: api-key }`). See
 [ADR-0018](../adr/0018-run-definition-and-owner-judge-direct-call.md) (amended 2026-12-09). The agent host's
 own configuration is in the [agent host spec](agent-host.md#configuration).
 
-To turn the judge on in a deployment, set `agent.client` (Agent Plane's base URL, `footing-id`'s client id in
-`FOOTING_ID_CLIENT_ID`, Agent Plane's audience). Agent Plane must offer the agent `footing` with persona `reader`,
-give `footing-id` the app role that lets it submit runs, and give the `footing` agent identity **read access to every
-repository Footing judges, on GitHub and Azure DevOps** (and to the rule-pack repository `agent.judge.rulePacks.repo`, required with `agent.client`: Footing sends it and
-the pack's tag, `agent.judge.rulePacks.tag`, default `rulepacks/{id}/v{version}`, in each run's input); **the Sand
-repository list must include those orgs**. For testing, that agent identity is `footing-id` itself (the proposed
-registry entry: [docs/agents/footing](../agents/footing/README.md)).
+To turn the judge on in a deployment, set `agent.client` (Agent Plane's base URL, audience, and a managed identity
+client ID reference). `env:A|env:B` tries refs from left to right and uses the first nonempty value. The POC uses
+`env:FOOTING_AGENT_PLANE_CLIENT_ID|env:FOOTING_ID_CLIENT_ID`; `agentPlaneIdentityId` (profile field or
+`FOOTING_AGENT_PLANE_IDENTITY_ID`) attaches the separate Agent Plane calling identity and sets the first variable.
+Empty: `FOOTING_ID_CLIENT_ID` remains the fallback. Assign the `AgentPlane.Invoke` app role to the configured calling
+identity. Agent Plane must offer the agent `footing` with persona `reader`, and the Sand `footing` agent identity needs
+**read access to every repository Footing judges, on GitHub and Azure DevOps** (and to the rule-pack repository
+`agent.judge.rulePacks.repo`, required with `agent.client`: Footing sends it and the pack's tag,
+`agent.judge.rulePacks.tag`, default `rulepacks/{id}/v{version}`, in each run's input); **the Sand repository list must
+include those orgs**. For testing, the Sand agent identity is `footing-id` itself (the proposed registry entry:
+[docs/agents/footing](../agents/footing/README.md)).
 
 Run webhooks are optional ([agent tasks](agent-tasks.md#webhooks)). Nothing is excluded from Easy Auth and no ingress
 is opened: Agent Plane calls `/hooks/agent-runs` with an app-only Entra token from its managed identity, Easy Auth

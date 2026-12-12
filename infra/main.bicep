@@ -53,6 +53,8 @@ param githubAppKeyId string = ''
 param githubAppInstallationId string = ''
 @description('Optional: the resource ID of an existing user-assigned managed identity that reads Azure DevOps, for example a shared identity of the team: /subscriptions/<sub>/resourceGroups/<group>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>. It is attached to the container app next to footing-id. Empty: footing-id reads Azure DevOps.')
 param azureDevOpsIdentityId string = ''
+@description('Optional: the resource ID of an existing user-assigned managed identity for Agent Plane calls, for example a shared identity: /subscriptions/<sub>/resourceGroups/<group>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>. It is attached to the container app and its client ID is set as FOOTING_AGENT_PLANE_CLIENT_ID. Empty: FOOTING_ID_CLIENT_ID remains the Agent Plane identity.')
+param agentPlaneIdentityId string = ''
 @description('Optional: client ids of services that call the hooks of Footing with an app-only Entra token (the managed identity of Agent Plane, for run webhooks). Set: Easy Auth accepts tokens only from these and from the sign-in app (allowedApplications); the server checks the app id and the app role Footing.Webhook again (agent.judge.callback). Empty: no change.')
 param webhookCallerClientIds array = []
 @description('Optional: the base URL of Agent Plane. Set: it replaces agent.client.baseUrl of the Footing config (the app gets FOOTING_AGENT__CLIENT__BASE_URL), so a config in the repository can hold a placeholder. Empty: the value in the config.')
@@ -236,10 +238,23 @@ resource adoIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-3
   name: adoIdentityParts[8]
 }
 
-// footing-id always (registry pull, Key Vault); the Azure DevOps identity next to it when it is another one.
+var agentPlaneIdentityParts = split(
+  empty(agentPlaneIdentityId)
+    ? '/subscriptions/${subscription().subscriptionId}/resourceGroups/${resourceGroup().name}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/${identityName}'
+    : agentPlaneIdentityId,
+  '/'
+)
+
+resource agentPlaneIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+  scope: resourceGroup(agentPlaneIdentityParts[2], agentPlaneIdentityParts[4])
+  name: agentPlaneIdentityParts[8]
+}
+
+// footing-id always (registry pull, Key Vault); optional Azure DevOps and Agent Plane identities are attached alongside it.
 var appIdentities = union(
   { '${identity.id}': {} },
-  empty(azureDevOpsIdentityId) ? {} : { '${adoIdentity.id}': {} }
+  empty(azureDevOpsIdentityId) ? {} : { '${adoIdentity.id}': {} },
+  empty(agentPlaneIdentityId) ? {} : { '${agentPlaneIdentity.id}': {} }
 )
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
@@ -267,6 +282,7 @@ var githubAppEnv = concat(
   empty(githubAppInstallationId) ? [] : [{ name: 'FOOTING_GITHUB_APP_INSTALLATION_ID', value: githubAppInstallationId }]
 )
 var agentPlaneEnv = empty(agentPlaneUrl) ? [] : [{ name: 'FOOTING_AGENT__CLIENT__BASE_URL', value: agentPlaneUrl }]
+var agentPlaneIdentityEnv = empty(agentPlaneIdentityId) ? [] : [{ name: 'FOOTING_AGENT_PLANE_CLIENT_ID', value: agentPlaneIdentity.properties.clientId }]
 // The platform dashboard's live status (apps/server/src/status.ts): both set, or off. The key is a secret of the app.
 var statusOn = !empty(platformStatusKey) && !empty(platformDashboardIds)
 var statusSecrets = statusOn ? [{ name: 'platform-status-key', value: platformStatusKey }] : []
@@ -345,14 +361,14 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
               { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
               // The user-assigned identity the app asks for Azure DevOps tokens with.
               { name: 'FOOTING_AZURE_DEVOPS_CLIENT_ID', value: adoIdentity.properties.clientId }
-              // footing-id: the identity the app calls Agent Plane with (agent.client, AgentPlane.Invoke), and reads
-              // the CLI release with (Storage Blob Data Reader on the container).
+              // footing-id: the fallback identity for Agent Plane calls and the reader of the CLI release container.
               { name: 'FOOTING_ID_CLIENT_ID', value: identity.properties.clientId }
               { name: 'FOOTING_CLI_ACCOUNT', value: storageName }
               { name: 'FOOTING_CLI_CONTAINER', value: cliContainerName }
             ],
             githubAppEnv,
             agentPlaneEnv,
+            agentPlaneIdentityEnv,
             statusEnv
           )
           probes: [

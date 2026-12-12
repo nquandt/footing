@@ -14,9 +14,20 @@ async function resolveRef(secrets: SecretStore, ref: string, what: string): Prom
   return value;
 }
 
+async function resolveClientId(secrets: SecretStore, ref: string, what: string): Promise<string> {
+  if (!ref.includes("|")) return resolveRef(secrets, ref, what);
+  const refs = ref.split("|").map((candidate) => candidate.trim());
+  for (const candidate of refs) {
+    if (!candidate) throw new Error(`${what}: invalid fallback ref "${ref}"`);
+    const value = await secrets.get(candidate);
+    if (value) return value;
+  }
+  throw new Error(`${what}: none of ${refs.join(", ")} are set`);
+}
+
 /**
  * The AgentRunClient of `agent.client` (Agent Plane's `/v1/runs`, or a local host), or null for `none`. A managed
- * identity's `clientId` may be a ref (`env:FOOTING_ID_CLIENT_ID`), resolved here.
+ * identity's `clientId` may be a ref (`env:FOOTING_AGENT_PLANE_CLIENT_ID|env:FOOTING_ID_CLIENT_ID`), resolved here.
  */
 export async function createAgentRunClient(
   client: AgentClientConfig,
@@ -29,7 +40,7 @@ export async function createAgentRunClient(
     const { clientId, audience } = client.auth;
     const id =
       clientId && /^(env|kv):/.test(clientId)
-        ? await resolveRef(deps.secrets, clientId, "agent.client.auth.clientId")
+        ? await resolveClientId(deps.secrets, clientId, "agent.client.auth.clientId")
         : clientId;
     auth = managedIdentityAuth(
       { secrets: deps.secrets, http: deps.http ?? plainFetch, clock: deps.clock, log: deps.log },
