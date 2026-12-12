@@ -5,6 +5,10 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.6.1
+
+- Fix (image): 0.6.0 did not start ("Cannot find module '@footing/agent-run-contract'"): apps/server had the package as a dev dependency, and the image installs with `--production`. It is now a dependency. The new test `test/production-deps.test.ts` fails when the server, or a workspace package that it uses, imports a package that is not in its `dependencies` or `optionalDependencies`.
+
 ## 0.6.0
 
 - Deploy: an optional `agentPlaneIdentityId` attaches a separate user-assigned identity for Agent Plane calls and sets
