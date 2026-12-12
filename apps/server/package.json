@@ -21,13 +21,13 @@
     "@footing/agent-tasks": "workspace:*",
     "@footing/secrets-env": "workspace:*",
     "@footing/http-fetch": "workspace:*",
-    "@footing/managed-identity": "workspace:*"
+    "@footing/managed-identity": "workspace:*",
+    "@footing/agent-run-contract": "workspace:*"
   },
   "optionalDependencies": {
     "@number0/iroh": "1.2.0"
   },
   "devDependencies": {
-    "@footing/agent-run-contract": "workspace:*",
     "@footing/agent-run-fake": "workspace:*"
   }
 }
