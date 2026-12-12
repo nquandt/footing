@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   adminsJson,
+  agentPlaneIdentityId,
   azureDevOpsIdentityId,
   githubAppSettings,
   loadProfile,
@@ -302,6 +303,26 @@ test("Azure DevOps identity: a resource ID, in any group; empty is footing-id", 
   expect(templateParameters({ ...input, profile: withMi, baseOnly: false }).azureDevOpsIdentityId?.value).toBe(MI);
   expect(templateParameters({ ...input, profile: withMi, baseOnly: true }).azureDevOpsIdentityId?.value).toBe("");
   expect(templateParameters({ ...input, profile: profileOf(BASE), baseOnly: false }).azureDevOpsIdentityId?.value).toBe(
+    "",
+  );
+});
+
+test("Agent Plane identity: optional resource ID from the profile or environment; empty uses footing-id", () => {
+  const agentMi = MI.replace("team-ado-reader", "footing-agentplane-id");
+  expect(agentPlaneIdentityId("")).toBe("");
+  expect(agentPlaneIdentityId(` ${agentMi}/ `)).toBe(agentMi);
+  expect(() => agentPlaneIdentityId("0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b")).toThrow("resource ID");
+  expect(() => agentPlaneIdentityId(agentMi.replace("userAssignedIdentities", "vaults"))).toThrow("resource ID");
+  expect(profileOf(BASE, { FOOTING_AGENT_PLANE_IDENTITY_ID: `${agentMi}/` }).agentPlaneIdentityId).toBe(agentMi);
+  expect(
+    profileOf({ ...BASE, agentPlaneIdentityId: agentMi }, { FOOTING_AGENT_PLANE_IDENTITY_ID: MI }).agentPlaneIdentityId,
+  ).toBe(agentMi);
+
+  const input = { names: NAMES, tag: "v0.1.0", githubToken: "" };
+  const withMi = profileOf({ ...BASE, agentPlaneIdentityId: agentMi });
+  expect(templateParameters({ ...input, profile: withMi, baseOnly: false }).agentPlaneIdentityId?.value).toBe(agentMi);
+  expect(templateParameters({ ...input, profile: withMi, baseOnly: true }).agentPlaneIdentityId?.value).toBe("");
+  expect(templateParameters({ ...input, profile: profileOf(BASE), baseOnly: false }).agentPlaneIdentityId?.value).toBe(
     "",
   );
 });

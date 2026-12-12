@@ -250,6 +250,7 @@ jobs:
           FOOTING_GITHUB_APP_INSTALLATION_ID: ${{ secrets.FOOTING_GITHUB_APP_INSTALLATION_ID || vars.FOOTING_GITHUB_APP_INSTALLATION_ID }}
           # Optional: a user-assigned identity that reads Azure DevOps (resource ID). Unset: footing-id.
           FOOTING_AZURE_DEVOPS_IDENTITY_ID: ${{ secrets.FOOTING_AZURE_DEVOPS_IDENTITY_ID || vars.FOOTING_AZURE_DEVOPS_IDENTITY_ID }}
+          FOOTING_AGENT_PLANE_IDENTITY_ID: ${{ secrets.FOOTING_AGENT_PLANE_IDENTITY_ID || vars.FOOTING_AGENT_PLANE_IDENTITY_ID }}
       # Optional and never fails the deploy (nquandt/platform ADR 0009): it warns when the dashboard does not answer.
       # A new login first: the deploy can take longer than the federated token lives.
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0

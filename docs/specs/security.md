@@ -11,7 +11,7 @@ Status: **Draft**
 | GitHub user tokens (contributor app, user mode) | Footing DB, envelope-encrypted (key in Key Vault) | Refresh tokens only; revocable by the user; deleted when unused for 90 days |
 | Agent host PATs (GitHub, ADO; read-only) | Key Vault → agent host → sandbox bootstrap only | Org allowlist; removed from the sandbox before the agent starts; rotated every 90 days |
 | Engineers' Copilot tokens (on-behalf-of Propose) | Agent host DB, envelope-encrypted (key `agent-host-login-key` in Key Vault) | Linked by the engineer through a device flow; never in the sandbox env beyond the model provider setting for a run that engineer owns; never used for Git; deleted when unlinked or unused for 90 days ([ADR-0018](../adr/0018-run-definition-and-owner-judge-direct-call.md)) |
-| Agent Plane access (Judge, service runs) | Server and assess process: `footing-id`'s managed identity, app-only token for Agent Plane's audience; no key | Daily run cap (`agent.judge.dailyRunCap`); inference is the agent's Copilot login on the platform, never held by Footing |
+| Agent Plane access (Judge, service runs) | Server and assess process: configured managed identity (`agentPlaneIdentityId`, POC `footing-agentplane-id`; falls back to `footing-id`), app-only token for Agent Plane's audience; no key | Daily run cap (`agent.judge.dailyRunCap`); inference is the agent's Copilot login on the platform, never held by Footing |
 | SQLite DB + Litestream replica | server local disk, Blob | Storage account: no public blob access, MI auth |
 | Deploy source tokens | DB, hashed (argon2id) | Shown once |
 | Repo contents | runner and sandbox temp dirs, blob store (only judged files, patches) | Deleted at job / run end; blobs retained per policy |

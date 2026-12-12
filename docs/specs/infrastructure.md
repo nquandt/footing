@@ -84,9 +84,10 @@ host (POC): `agent-host-api-key`, `agent-github-pat`, `agent-ado-pat`, `agent-ho
 4. ADO: the managed identity (`footing-id`, or an existing user-assigned identity attached with
    `azureDevOpsIdentityId`) added to each ADO organization with Basic access (Stakeholder has no Repos in private
    projects) and in the Readers group of the target projects ([deploy](../deploy.md#azure-devops-with-a-managed-identity)).
-5. Agent Plane for Judge (no model resource, 2026-12-09): `footing-id` needs Agent Plane's app role to submit runs
-   (`AgentPlane.Invoke`), and the agent `footing` needs read access to every judged repository (GitHub and ADO), with
-   those orgs in Sand's repository list ([configuration](configuration.md#deployment-configuration)).
+5. Agent Plane for Judge (no model resource, 2026-12-09): assign `AgentPlane.Invoke` to the identity selected by
+   `agentPlaneIdentityId` (or `footing-id` when empty); the separate Sand agent identity `footing` needs read access to
+   every judged repository (GitHub and ADO), with those orgs in Sand's repository list
+   ([configuration](configuration.md#deployment-configuration)).
 6. POC agent host: read-only GitHub fine-grained PAT and ADO PAT (Code: read) from a service account,
    stored in Key Vault.
 

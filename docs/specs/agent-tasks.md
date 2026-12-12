@@ -36,7 +36,7 @@ an `AgentRunError` with a contract code.
 
 | Adapter | Use |
 | --- | --- |
-| `agent-run-http` | Any host over HTTP: Agent Plane's `/v1/runs` (agent-owned runs, build plan F3.1), a local host. Auth: none, `api-key`, or a bearer provider; `managedIdentityAuth(ctx, { audience, clientId })` gives `footing-id`'s app-only token for Agent Plane's audience (shared `@footing/managed-identity`). Checks artifact digests. Also the `bun run conformance` CLI. |
+| `agent-run-http` | Any host over HTTP: Agent Plane's `/v1/runs` (agent-owned runs, build plan F3.1), a local host. Auth: none, `api-key`, or a bearer provider; `managedIdentityAuth(ctx, { audience, clientId })` gets the configured managed identity's app-only token for Agent Plane's audience (the POC uses `FOOTING_AGENT_PLANE_CLIENT_ID`, falling back to `FOOTING_ID_CLIENT_ID`; shared `@footing/managed-identity`). Checks artifact digests. Also the `bun run conformance` CLI. |
 | `agent-run-fake` | Tests: an in-memory Agent Plane on an injected clock (queued, running, resuming, terminal by time; no sleeps): agents with run personas (input and output schemas, limits, models), Agent Plane's order of request checks, typed input checked against the persona, outputs set field by field (`outputs`, `missing`, `invalid`; `no_output` / `output_invalid`), resumes, idempotency, cancel, timeouts, callback hosts; `fakeRunServer` puts any `AgentRunClient` behind the HTTP API; `conformanceAgent` + `conformanceScript` answer the suite. |
 
 There is no `agent-plane` adapter against Agent Plane's chat API: it would lose structured output, the
@@ -137,7 +137,7 @@ set) and puts its claims in `X-MS-CLIENT-PRINCIPAL`; the server checks them agai
    `handleRunWebhook` in `agent-tasks`). A deployment may use both.
 3. It drops a repeat `webhook-id` (`204`); without a `webhook-id` (unsigned) the body's run, status and `updatedAt`
    stand in for it.
-4. It reads the run from Agent Plane (`GET /v1/runs/{id}`, with `footing-id`'s token); the body is a hint, never the
+4. It reads the run from Agent Plane (`GET /v1/runs/{id}`, with the configured client identity's token); the body is a hint, never the
    truth. Agent Plane down → `503` (Agent Plane delivers again); not Footing's run → `204`, nothing kept.
 5. It keeps a signal (`agent_run_signals`: `webhook-id`, run, status and `updatedAt` as read) and prunes signals
    older than 3 days.

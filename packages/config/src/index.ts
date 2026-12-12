@@ -64,7 +64,7 @@ export const AgentClientConfig = z.discriminatedUnion("kind", [
     auth: z.discriminatedUnion("type", [
       z.object({
         type: z.literal("managed-identity"),
-        /** `footing-id`'s client id (GUID) or a ref (`env:FOOTING_ID_CLIENT_ID`); null = system-assigned. */
+        /** The managed identity's client ID (GUID) or a ref (e.g. `env:FOOTING_AGENT_PLANE_CLIENT_ID`); null = system-assigned. */
         clientId: z.string().nullable().default(null),
         /** Agent Plane's app ID URI (the token audience), e.g. `api://agentplane`. */
         audience: z.string().min(1),

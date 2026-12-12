@@ -80,6 +80,12 @@ export const PROFILE_FIELDS = {
     required: false,
     what: "the resource ID of the user-assigned identity that reads Azure DevOps",
   },
+  agentPlaneIdentityId: {
+    list: false,
+    env: "FOOTING_AGENT_PLANE_IDENTITY_ID",
+    required: false,
+    what: "the resource ID of the user-assigned identity that calls Agent Plane",
+  },
   agentPlaneUrl: {
     list: false,
     env: "FOOTING_AGENT_PLANE_URL",
@@ -111,6 +117,7 @@ export interface Profile {
   githubAppKeyId: string;
   githubAppInstallationId: string;
   azureDevOpsIdentityId: string;
+  agentPlaneIdentityId: string;
   agentPlaneUrl: string;
   /** The object id of the service principal that uploads the CLI release (base mode). */
   cliUploaderPrincipalId: string;
@@ -219,6 +226,7 @@ export function resolveProfile(input: {
   }
   if (input.flags?.azureDevOpsIdentity) profile.azureDevOpsIdentityId = input.flags.azureDevOpsIdentity.trim();
   profile.azureDevOpsIdentityId = profile.azureDevOpsIdentityId.replace(/\/+$/, "");
+  profile.agentPlaneIdentityId = profile.agentPlaneIdentityId.replace(/\/+$/, "");
   return profile;
 }
 
@@ -306,6 +314,18 @@ export function azureDevOpsIdentityId(id: string): string {
   if (value && !IDENTITY_ID.test(value)) {
     throw new Error(
       "the Azure DevOps identity must be the resource ID of a user-assigned managed identity: " +
+        "/subscriptions/<sub>/resourceGroups/<group>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>",
+    );
+  }
+  return value;
+}
+
+/** The user-assigned identity for Agent Plane calls, as an optional resource ID. */
+export function agentPlaneIdentityId(id: string): string {
+  const value = id.trim().replace(/\/+$/, "");
+  if (value && !IDENTITY_ID.test(value)) {
+    throw new Error(
+      "the Agent Plane identity must be the resource ID of a user-assigned managed identity: " +
         "/subscriptions/<sub>/resourceGroups/<group>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>",
     );
   }
@@ -444,6 +464,7 @@ export function templateParameters(input: {
     githubAppKeyId: githubApp.keyId,
     githubAppInstallationId: githubApp.installationId,
     azureDevOpsIdentityId: baseOnly ? "" : azureDevOpsIdentityId(profile.azureDevOpsIdentityId),
+    agentPlaneIdentityId: baseOnly ? "" : agentPlaneIdentityId(profile.agentPlaneIdentityId),
     webhookCallerClientIds: baseOnly ? [] : webhookCallers(profile.webhookCallerClientIds),
     footingConfig: baseOnly ? "" : (input.footingConfig?.text ?? ""),
     footingConfigSha256: baseOnly ? "" : (input.footingConfig?.sha256 ?? ""),

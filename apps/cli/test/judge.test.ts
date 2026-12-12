@@ -61,7 +61,7 @@ test("none gives no client", async () => {
   ).toBeNull();
 });
 
-test("http with footing-id's managed identity: the client id from env, the token for Agent Plane's audience", async () => {
+test("http falls back to footing-id's managed identity when no Agent Plane identity is configured", async () => {
   const clock = manualClock(at);
   const env: Record<string, string> = {
     "env:IDENTITY_ENDPOINT": "http://localhost:42356/msi/token",
@@ -80,7 +80,11 @@ test("http with footing-id's managed identity: the client id from env, the token
     {
       kind: "http",
       baseUrl: "https://agentplane.example",
-      auth: { type: "managed-identity", clientId: "env:FOOTING_ID_CLIENT_ID", audience: "api://agentplane" },
+      auth: {
+        type: "managed-identity",
+        clientId: "env:FOOTING_AGENT_PLANE_CLIENT_ID|env:FOOTING_ID_CLIENT_ID",
+        audience: "api://agentplane",
+      },
     },
     {
       secrets: { get: async (r) => env[r] ?? null },
@@ -95,6 +99,45 @@ test("http with footing-id's managed identity: the client id from env, the token
   const tokenUrl = new URL(http.requests[0]?.url as string);
   expect(tokenUrl.searchParams.get("client_id")).toBe("cid-123");
   expect(tokenUrl.searchParams.get("resource")).toBe("api://agentplane");
+});
+
+test("Agent Plane client id takes precedence over footing-id when both are set", async () => {
+  const clock = manualClock(at);
+  const env: Record<string, string> = {
+    "env:IDENTITY_ENDPOINT": "http://localhost:42356/msi/token",
+    "env:IDENTITY_HEADER": "h",
+    "env:FOOTING_AGENT_PLANE_CLIENT_ID": "cid-agentplane",
+    "env:FOOTING_ID_CLIENT_ID": "cid-footing",
+  };
+  const http = fakeHttp([
+    {
+      match: /^GET http:\/\/localhost:42356/,
+      respond: () => json({ access_token: "mi-token", expires_in: "3600" }),
+    },
+  ]);
+  const hostClient = fakeAgentRunClient({ clock });
+  const server = fakeRunServer(hostClient, { token: "mi-token" });
+  const client = await createAgentRunClient(
+    {
+      kind: "http",
+      baseUrl: "https://agentplane.example",
+      auth: {
+        type: "managed-identity",
+        clientId: "env:FOOTING_AGENT_PLANE_CLIENT_ID|env:FOOTING_ID_CLIENT_ID",
+        audience: "api://agentplane",
+      },
+    },
+    {
+      secrets: { get: async (r) => env[r] ?? null },
+      clock,
+      log: silentLogger,
+      http,
+      fetch: (url, init) => server(new Request(url, init)),
+    },
+  );
+  await client?.agents();
+  const tokenUrl = new URL(http.requests[0]?.url as string);
+  expect(tokenUrl.searchParams.get("client_id")).toBe("cid-agentplane");
 });
 
 test("an unset client id ref fails clearly", async () => {
