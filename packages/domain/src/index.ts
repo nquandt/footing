@@ -1,3 +1,4 @@
+export * from "./claims.ts";
 export * from "./entities.ts";
 export * from "./ids.ts";
 export * from "./judgment.ts";

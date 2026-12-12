@@ -1,5 +1,6 @@
 import type { RepoListItem } from "@footing/api-contract";
 import type { TeamConfig } from "@footing/config";
+import type { RepoClaim } from "@footing/domain";
 import type { Principal } from "@footing/ports";
 
 // Team ownership and membership for the web app (docs/specs/ownership.md, first cut). A repo belongs to a
@@ -34,25 +35,27 @@ export function teamsOf(principal: Principal, teams: TeamConfig[]): TeamConfig[]
 }
 
 /**
- * Team opt-in for drafts (Phase 3): a repo gets drafts when a team with `drafts: true` owns it (its CODEOWNERS default
- * owners or its key, as above).
+ * Draft opt-in: a configured team with `drafts: true` owns the repo, or (only while CODEOWNERS has no default owner)
+ * the caller owns the manual claim. A team claim opts in its members; a person claim opts in that person.
  */
 export function draftsOptIn(
   teams: TeamConfig[],
   inventory: () => Promise<Array<{ repo: { id: string; key: string }; facts: Record<string, unknown> }>>,
-): (repoId: string) => Promise<boolean> {
+  claimFor?: (repoId: string) => Promise<RepoClaim | null>,
+): (repoId: string, principal: Principal) => Promise<boolean> {
   const optedIn = teams.filter((t) => t.drafts);
   const match = teamMatcher(optedIn);
-  return async (repoId) => {
-    if (optedIn.length === 0) return false;
+  return async (repoId, principal) => {
     const row = (await inventory()).find((r) => r.repo.id === repoId);
     if (!row) return false;
     const owners = row.facts["codeowners.default_owners"];
-    return (
-      match({
-        key: row.repo.key,
-        codeowners: { path: null, defaultOwners: Array.isArray(owners) ? (owners as string[]) : [] },
-      }).length > 0
-    );
+    const defaultOwners = Array.isArray(owners) ? (owners as string[]) : [];
+    if (match({ key: row.repo.key, codeowners: { path: null, defaultOwners } }).length > 0) return true;
+    if (defaultOwners.length > 0 || !claimFor) return false;
+    const claim = await claimFor(repoId);
+    if (!claim) return false;
+    return claim.owner.kind === "person"
+      ? claim.owner.id === principal.userId
+      : teamsOf(principal, teams).some((t) => t.id === claim.owner.id);
   };
 }

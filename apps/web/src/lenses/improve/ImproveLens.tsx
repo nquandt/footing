@@ -36,8 +36,13 @@ export function ImproveLens() {
   const teams = useTeams();
   const myTeams = new Set(me.data?.teams.map((t) => t.id) ?? []);
   const pins = new Set(me.data?.pins ?? []);
-  const hasMine = myTeams.size > 0 || pins.size > 0;
-  // Scope: "mine" (pinned and my teams' repos, the default when I have any), a team id, or "all".
+  const ownClaims = new Set(
+    (repos.data ?? [])
+      .filter((r) => r.claim?.owner.kind === "person" && r.claim.owner.id === me.data?.userId)
+      .map((r) => r.id),
+  );
+  const hasMine = myTeams.size > 0 || pins.size > 0 || ownClaims.size > 0;
+  // Scope: pinned repos, my teams and my person claims; or one team or all repos.
   const scope = search.scope ?? (hasMine ? "mine" : "all");
 
   const sort: ImproveSort = search.sort === "changed" ? "changed" : "name";
@@ -48,7 +53,9 @@ export function ImproveLens() {
           (r) =>
             !r.archived &&
             (scope === "all" ||
-              (scope === "mine" ? pins.has(r.id) || r.teams.some((t) => myTeams.has(t)) : r.teams.includes(scope))),
+              (scope === "mine"
+                ? pins.has(r.id) || ownClaims.has(r.id) || r.teams.some((t) => myTeams.has(t))
+                : r.teams.includes(scope))),
         )
         .map((r) => [r.id, r] as const),
     );
@@ -74,7 +81,7 @@ export function ImproveLens() {
       sort,
     );
     return { groups, setAside: sortImproveRows(filterImproveRows(setAsideRows, search.q), sort) };
-  }, [repos.data, suggestions.data, topics, scope, pins, myTeams, search.q, sort]);
+  }, [repos.data, suggestions.data, topics, scope, pins, myTeams, ownClaims, search.q, sort]);
 
   if (repos.isPending || suggestions.isPending) return <Loading what="opportunities" />;
   if (repos.isError) return <ErrorNote error={repos.error} />;
@@ -252,9 +259,14 @@ export function ImproveLens() {
                           </td>
                           <td>
                             <SuggestionActions s={s} me={me.data?.userId} />
-                            {t?.draftable && (
-                              <DraftAction repoId={r.id} topicId={s.topicId} topicTitle={t.title} remedy={t.remedy} />
-                            )}
+                            {t?.draftable &&
+                              (t.id === "codeowners" && !r.codeowners?.defaultOwners.length ? (
+                                <Link to="/repos/$repoId" params={{ repoId: r.id }}>
+                                  Claim and draft CODEOWNERS
+                                </Link>
+                              ) : (
+                                <DraftAction repoId={r.id} topicId={s.topicId} topicTitle={t.title} remedy={t.remedy} />
+                              ))}
                           </td>
                         </tr>
                       );

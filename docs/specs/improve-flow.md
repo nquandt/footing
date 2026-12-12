@@ -10,6 +10,10 @@ opportunities", never "your repo is behind".
 - The repo's team has turned on the improve flow (policy `features.improve: true`), or the engineer
   starts it explicitly on a repo they contribute to. Viewing suggestions never requires opt-in;
   *proposing* does.
+- With `agent.propose.requireOptIn`, Drafts require a matching team with `drafts: true`, or a manual claim held by
+  the caller (or a team they belong to). The `codeowners` topic is the bootstrap exception: any contributor can claim
+  a repo with no CODEOWNERS default owner and draft CODEOWNERS without team opt-in. The per-repo daily limit and
+  contributor role still apply ([ownership](ownership.md#manual-claims-implemented)).
 - **Draft and Apply are the engineer's work** ([ADR-0018 amendment](../adr/0018-run-definition-and-owner-judge-direct-call.md#amendment-2026-12-11-an-engineers-draft-is-the-engineers-work)): on-behalf-of Agent Plane runs in the
   engineer's Sand context. The engineer signs in to Sand once (`sand login github-copilot`, `sand login github`),
   connects GitHub in Switchboard, and grants Agent Plane to act for them. Footing has no login flow of its own.
@@ -109,7 +113,7 @@ opening. Learn more: {{topic.docsUrl}}
 
 ## Propose and apply
 
-The current web slice starts server-tracked Drafts from open opportunities in Improve and on repository pages. The shared `DraftAction` checks availability and active proposals before start; `draft-with-input` topics require notes (up to 2,000 characters) (`apps/web/src/ui/DraftAction.tsx:9-16,38-70`, `apps/web/src/lenses/improve/ImproveLens.tsx:197-224`, `apps/web/src/lenses/health/RepoView.tsx:158-192`).
+The current web slice starts server-tracked Drafts from open opportunities in Improve and on repository pages. The shared `DraftAction` checks availability and active proposals before start; repos without a CODEOWNERS default owner use the ownership action to claim and start the `codeowners` Draft. `draft-with-input` topics require notes (up to 2,000 characters) (`apps/web/src/ui/DraftAction.tsx`, `apps/web/src/ui/ClaimDraftAction.tsx`, `apps/web/src/lenses/improve/ImproveLens.tsx`, `apps/web/src/lenses/health/RepoView.tsx`).
 
 Each proposal has a review page with status, owner, explanation, file diffs, left-out files, validation problems, still-to-do items, errors, branch and PR details, expiry, and server-provided actions (`apps/web/src/lenses/improve/ProposalView.tsx:10-173`). It refetches only while drafting or applying (`apps/web/src/api/client.ts:201-207`). Home and repository pages show the server-backed Drafts list, mine-first with an all toggle, status filter, repo/topic search and updated-time sort (`apps/web/src/ui/DraftsList.tsx:10-79`). The old `/repos/<id>/draft/<topic>` URL now redirects to its active proposal or back to the repo (`apps/web/src/lenses/improve/LegacyDraftRedirect.tsx:9-22`).
 
@@ -297,9 +301,7 @@ platform facts exist, the next check confirms the setting, and the item ticks it
   options are an execution job Footing runs itself (a CI-like runner with the repo's toolchain), running
   in the repo's own CI on a draft branch, or handing these topics to the person's or the company's
   coding agent. Until one exists, lint enforcement can only be offered as a hand-off.
-- **Who sees the Draft button.** As the primary action only on your team's repos and repos that opted
-  in; elsewhere "Suggest to the owners". Check sign-in and write access before drafting, not after
-  review.
+- **Draft visibility.** Implemented: contributor role and server availability gate Drafts. Team opt-in applies by default; a manual claim opts in its owner, and Claim and draft CODEOWNERS bootstraps unowned repos without team opt-in ([ownership](ownership.md#manual-claims-implemented)).
 - **Service mode for batches.** Should a lead's batch open PRs as Footing (service mode, team policy)
   rather than as the lead? User mode keeps "a person is the author", but one lead becomes the author of
   20 PRs in repos they may not work in.

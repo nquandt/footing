@@ -11,6 +11,7 @@ import {
   type Namespace,
   newId,
   type Proposal,
+  type RepoClaim,
   type Repository,
   type RulePackVersion,
   type Snapshot,
@@ -126,6 +127,20 @@ function toAuditEvent(r: Row): AuditEvent {
     target: String(r.target),
     data: parse(r.data),
     at: String(r.at),
+  };
+}
+
+function toClaim(r: Row): RepoClaim {
+  return {
+    id: String(r.id),
+    repoId: String(r.repo_id),
+    owner: { kind: r.owner_kind as RepoClaim["owner"]["kind"], id: String(r.owner_id), name: String(r.owner_name) },
+    claimedBy: String(r.claimed_by),
+    claimedByName: String(r.claimed_by_name),
+    claimedAt: String(r.claimed_at),
+    endedAt: (r.ended_at as string | null) ?? null,
+    endedBy: (r.ended_by as string | null) ?? null,
+    endReason: (r.end_reason as RepoClaim["endReason"]) ?? null,
   };
 }
 
@@ -766,6 +781,56 @@ export function openSqliteStore(path: string, opts: { readonly?: boolean } = {})
             )
           : all("SELECT * FROM audit_events ORDER BY at DESC, rowid DESC LIMIT ?", filter.limit ?? 100);
         return rows.map(toAuditEvent);
+      },
+    },
+    claims: {
+      async put(c) {
+        run(
+          `INSERT INTO repo_claims (id, repo_id, owner_kind, owner_id, owner_name, claimed_by, claimed_by_name,
+             claimed_at, ended_at, ended_by, end_reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET ended_at = excluded.ended_at, ended_by = excluded.ended_by,
+             end_reason = excluded.end_reason`,
+          c.id,
+          c.repoId,
+          c.owner.kind,
+          c.owner.id,
+          c.owner.name,
+          c.claimedBy,
+          c.claimedByName,
+          c.claimedAt,
+          c.endedAt,
+          c.endedBy,
+          c.endReason,
+        );
+      },
+      async active(repoId) {
+        const r = one("SELECT * FROM repo_claims WHERE repo_id = ? AND ended_at IS NULL", repoId);
+        return r ? toClaim(r) : null;
+      },
+      async listActive() {
+        return all("SELECT * FROM repo_claims WHERE ended_at IS NULL ORDER BY repo_id").map(toClaim);
+      },
+      async history(repoId) {
+        return all("SELECT * FROM repo_claims WHERE repo_id = ? ORDER BY claimed_at DESC, id DESC", repoId).map(
+          toClaim,
+        );
+      },
+    },
+    handles: {
+      async get(userId, platform) {
+        const r = one("SELECT handle FROM user_handles WHERE user_id = ? AND platform = ?", userId, platform);
+        return r ? String(r.handle) : null;
+      },
+      async set(userId, platform, handle, at) {
+        run(
+          `INSERT INTO user_handles (user_id, platform, handle, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (user_id, platform) DO UPDATE SET handle = excluded.handle, updated_at = excluded.updated_at`,
+          userId,
+          platform,
+          handle,
+          at,
+        );
       },
     },
     collectJobs: {

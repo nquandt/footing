@@ -16,8 +16,8 @@ export interface Store {
 export interface UnitOfWork {
   connections: ConnectionRepo; repos: RepositoryRepo; snapshots: SnapshotRepo;
   assessments: AssessmentRepo; suggestions: SuggestionRepo; proposals: ProposalRepo;
+  ownership: OwnershipRepo; claims: ClaimRepo; handles: HandleRepo;
   changeRequests: ChangeRequestRepo; teams: TeamRepo; people: PersonRepo;
-  ownership: OwnershipRepo; deployments: DeploymentRepo; policies: PolicyRepo;
   rulepacks: RulePackRepo; jobs: JobRepo; audit: AuditRepo;
 }
 ```
@@ -41,14 +41,15 @@ PRAGMA busy_timeout = 5000;
 
 ## Tables (first cut)
 
-`connections`, `namespaces`, `repositories`, `repo_links`, `migration_status`, `teams`,
-`team_external_refs`, `people`, `person_identities`, `team_members`, `ownership_claims`,
-`snapshots`, `facts`, `rulepack_versions`, `assessments`, `check_results`, `judgment_cache`,
+`connections`, `namespaces`, `repositories`, `repo_links`, `migration_status`, `teams`, `team_external_refs`, `people`,
+`person_identities`, `team_members`, `ownership_claims` (the broader model), `repo_claims` (the POC's manual ownership
+source; one active claim per repo, released/reassigned claims retained), `user_handles` (last CODEOWNERS handle per user
+and platform), `snapshots`, `facts`, `rulepack_versions`, `assessments`, `check_results`, `judgment_cache`,
 `suggestions`, `proposals`, `proposal_revisions`, `change_requests`, `deployments`, `deployment_observations`,
-`deployment_quarantine`, `deploy_sources`, `policies`, `jobs`, `agent_runs`, `platform_authorizations`,
-`audit_events`, `usage_records`, `collect_jobs` (per collect job: status, reason, mode, API calls and 304s,
-git requests, bytes fetched, duration; [ADR-0019](../adr/0019-collect-content-from-a-clone.md)), `http_cache`
-(ETags and bodies of GET responses, keyed by a digest of URL + credential fingerprint; never a credential).
+`deployment_quarantine`, `deploy_sources`, `policies`, `jobs`, `agent_runs`, `platform_authorizations`, `audit_events`,
+`usage_records`, `collect_jobs` (per collect job: status, reason, mode, API calls and 304s, git requests, bytes fetched,
+duration; [ADR-0019](../adr/0019-collect-content-from-a-clone.md)), `http_cache` (ETags and bodies of GET responses,
+keyed by a digest of URL + credential fingerprint; never a credential).
 
 The POC agent host has its own database (`runs`, `run_events`, `idempotency_keys`), described in the
 [agent host spec](agent-host.md#storage). Footing never reads it.

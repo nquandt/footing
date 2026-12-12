@@ -14,6 +14,7 @@ import { openSqliteStore } from "@footing/store-sqlite";
 import web from "@footing/web/index.html";
 import { createApp } from "./app.ts";
 import { blobCliStore, cliStoreFromEnv, STORAGE_RESOURCE } from "./cli-release.ts";
+import { createOwnershipService } from "./ownership.ts";
 import { createProposalService } from "./proposal-service.ts";
 import { startSchedule } from "./schedule.ts";
 import { startPlatformStatus } from "./status.ts";
@@ -108,7 +109,11 @@ async function proposals() {
     client,
     access: connectorRepoAccess({ store, secrets, http: fetchHttpClient(), clock: systemClock, log }),
     packs,
-    optedIn: draftsOptIn(config.teams, () => store.read.inventory()),
+    optedIn: draftsOptIn(
+      config.teams,
+      () => store.read.inventory(),
+      (repoId) => store.tx((u) => u.claims.active(repoId)),
+    ),
     settings: {
       owner: p.owner,
       agent: p.agent,
@@ -133,6 +138,14 @@ async function proposals() {
   return service;
 }
 
+const proposalService = await proposals();
+const ownershipService = createOwnershipService({
+  store,
+  teams: config.teams,
+  proposals: proposalService,
+  now: () => new Date(),
+});
+
 const app = createApp({
   version: info,
   store,
@@ -144,7 +157,8 @@ const app = createApp({
   teams: config.teams,
   runWebhook: await runWebhook(),
   cli: cliStore,
-  proposals: await proposals(),
+  proposals: proposalService,
+  ownership: ownershipService,
 });
 
 const server = Bun.serve({

@@ -16,6 +16,10 @@ export const AssessmentDto = z.object({
   checks: z.array(CheckResultDto),
 });
 
+/** Who a claim names (the `manual` ownership source, docs/specs/ownership.md): a person or a configured team. */
+export const ClaimOwnerDto = z.object({ kind: z.enum(["person", "team"]), id: z.string(), name: z.string() });
+export type ClaimOwnerDto = z.infer<typeof ClaimOwnerDto>;
+
 export const RepoListItem = z.object({
   id: z.string(),
   key: z.string(),
@@ -32,8 +36,13 @@ export const RepoListItem = z.object({
   tech: z.array(z.string()),
   codeowners: z.object({ path: z.string().nullable(), defaultOwners: z.array(z.string()) }).nullable(),
   assessment: AssessmentDto.nullable(),
-  /** Ids of the configured teams that own the repo (CODEOWNERS handles or repo patterns). */
+  /**
+   * Ids of the configured teams that own the repo: CODEOWNERS handles, repo patterns, or the team that claimed it
+   * (while CODEOWNERS names no default owner).
+   */
   teams: z.array(z.string()),
+  /** The active claim, while CODEOWNERS names no default owner (a declared default owner wins); else null. */
+  claim: z.object({ owner: ClaimOwnerDto, claimedAt: z.string(), claimedByName: z.string() }).nullable(),
 });
 export type RepoListItem = z.infer<typeof RepoListItem>;
 
@@ -556,3 +565,91 @@ export const DraftAvailability = z.object({
   remaining: z.number().int(),
 });
 export type DraftAvailability = z.infer<typeof DraftAvailability>;
+
+// Ownership claims (the `manual` source, docs/specs/ownership.md): GET /api/v1/repos/{id}/ownership,
+// POST /api/v1/repos/{id}:claim · :release · :reassign · :claim-and-draft.
+
+export const ClaimDto = z.object({
+  id: z.string(),
+  owner: ClaimOwnerDto,
+  claimedBy: z.string(),
+  claimedByName: z.string(),
+  claimedAt: z.string(),
+  endedAt: z.string().nullable(),
+  endedBy: z.string().nullable(),
+  endReason: z.enum(["released", "reassigned"]).nullable(),
+});
+export type ClaimDto = z.infer<typeof ClaimDto>;
+
+export const ClaimActionName = z.enum(["claim", "release", "reassign"]);
+export type ClaimActionName = z.infer<typeof ClaimActionName>;
+
+/**
+ * Can the caller "Claim and draft CODEOWNERS" here. No team opt-in is needed; the contributor role and the per-repo
+ * daily limit are. `mode`: `claim-and-draft` claims first; `draft` when the caller (or their team) holds the claim.
+ * Reasons besides DraftAvailability's: `not_collected` (Footing hasn't read the repo's CODEOWNERS), `declared_owner`
+ * (CODEOWNERS names a default owner), `claimed` (someone else claimed it).
+ */
+export const ClaimDraftAvailability = DraftAvailability.extend({ mode: z.enum(["claim-and-draft", "draft"]) });
+export type ClaimDraftAvailability = z.infer<typeof ClaimDraftAvailability>;
+
+export const OwnershipDto = z.object({
+  repoId: z.string(),
+  platform: z.string(),
+  /** What decides the owner now: CODEOWNERS (declared), a claim in Footing, a team's repo pattern, or nothing. */
+  source: z.enum(["codeowners", "claim", "pattern"]).nullable(),
+  /** CODEOWNERS default owners (empty: none). */
+  declaredOwners: z.array(z.string()),
+  /** Footing has read the repo's CODEOWNERS (a claim needs it). */
+  collected: z.boolean(),
+  /** The active claim; when `declaredOwners` is not empty, CODEOWNERS wins and the claim is history only. */
+  claim: ClaimDto.nullable(),
+  /** Every claim, active and ended, newest first. */
+  history: z.array(ClaimDto),
+  /** What the caller may do now. */
+  actions: z.array(ClaimActionName),
+  claimAndDraft: ClaimDraftAvailability,
+  /** The CODEOWNERS handle the caller used last on this platform, else a suggestion (an e-mail on Azure DevOps). */
+  handle: z.string().nullable(),
+  /** The caller's teams: what they may claim for, with the team's first CODEOWNERS handle. */
+  teams: z.array(z.object({ id: z.string(), name: z.string(), handle: z.string().nullable() })),
+  /** All configured teams, only for admins (the reassign form); otherwise empty. */
+  adminTeams: z.array(z.object({ id: z.string(), name: z.string() })),
+});
+export type OwnershipDto = z.infer<typeof OwnershipDto>;
+
+/** `team`: claim for one of the caller's teams; absent: for the caller. */
+export const ClaimBody = z.object({ team: z.string().min(1).max(64).optional() }).strict();
+export type ClaimBody = z.infer<typeof ClaimBody>;
+
+/** Admins only: give the active claim to a person (user id) or a configured team. */
+export const ReassignClaimBody = z
+  .object({
+    to: z.discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("person"),
+        id: z.string().trim().min(1).max(200),
+        name: z.string().trim().min(1).max(200).optional(),
+      }),
+      z.object({ kind: z.literal("team"), id: z.string().min(1).max(64) }),
+    ]),
+  })
+  .strict();
+export type ReassignClaimBody = z.infer<typeof ReassignClaimBody>;
+
+/**
+ * Claim (unless the caller already holds the claim), then start the CODEOWNERS Draft. `handle`: the default owner
+ * (`@login`, `@org/team` or an e-mail address); Footing remembers it for the caller on this platform when the claim is
+ * the caller's own. `notes` default to `* <handle>` and must name the handle.
+ */
+export const ClaimAndDraftBody = z
+  .object({
+    team: z.string().min(1).max(64).optional(),
+    handle: z.string().trim().min(2).max(200),
+    notes: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+export type ClaimAndDraftBody = z.infer<typeof ClaimAndDraftBody>;
+
+export const ClaimAndDraftResponse = z.object({ ownership: OwnershipDto, proposal: ProposalDto });
+export type ClaimAndDraftResponse = z.infer<typeof ClaimAndDraftResponse>;
