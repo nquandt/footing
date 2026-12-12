@@ -5,6 +5,12 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Ownership: contributors can claim repos without a CODEOWNERS default owner for themselves or one of their teams.
+  Claims are audited and retained across releases and admin reassignment; CODEOWNERS defaults take precedence.
+  Claimants and members of claiming teams are opted in to other Drafts. **Claim and draft CODEOWNERS** starts the
+  existing CODEOWNERS Draft without team opt-in and remembers the person's handle per platform. The repo page,
+  Improve lens and inventory no-team view now expose the ownership flow.
+
 ## 0.6.2
 
 - POC config: the team `footing-test` owns the footing-test repos (GitHub and Azure DevOps) and opts in to drafts, so the Draft button shows on them.

@@ -43,6 +43,7 @@ export interface UnitOfWork {
   runSignals: RunSignalRepo;
   suggestions: SuggestionRepo;
   proposals: ProposalRepo;
+  agentRuns: AgentRunRepo;
   audit: AuditRepo;
   claims: ClaimRepo;
   handles: HandleRepo;

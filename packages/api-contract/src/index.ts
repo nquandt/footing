@@ -613,6 +613,8 @@ export const OwnershipDto = z.object({
   handle: z.string().nullable(),
   /** The caller's teams: what they may claim for, with the team's first CODEOWNERS handle. */
   teams: z.array(z.object({ id: z.string(), name: z.string(), handle: z.string().nullable() })),
+  /** All configured teams, only for admins (the reassign form); otherwise empty. */
+  adminTeams: z.array(z.object({ id: z.string(), name: z.string() })),
 });
 export type OwnershipDto = z.infer<typeof OwnershipDto>;
 

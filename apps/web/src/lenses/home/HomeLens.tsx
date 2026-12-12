@@ -300,7 +300,7 @@ function TeamsOverview({
   teams: Array<{ id: string; name: string; targetLevel: number }>;
   all: RepoListItem[];
 }) {
-  const unowned = all.filter((r) => r.teams.length === 0).length;
+  const unowned = all.filter((r) => r.teams.length === 0 && !r.claim).length;
   // Alphabetical on purpose: this is a directory of teams, not a ranking (ADR-0015).
   const rows = [...teams].sort((a, b) => a.name.localeCompare(b.name));
   return (

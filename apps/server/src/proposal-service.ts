@@ -11,9 +11,11 @@ import {
   readPublishOutput,
   rulePackTag,
 } from "@footing/agent-tasks";
+import type { DraftAvailability } from "@footing/api-contract";
 import {
   ACTIVE_PROPOSAL_STATUSES,
   type AgentRunRecord,
+  type CheckResult,
   DISCARDABLE_STATUSES,
   isRunDone,
   newId,
@@ -21,6 +23,8 @@ import {
   type ProposalStatus,
   type Repository,
   type RunOwner,
+  type Snapshot,
+  type Suggestion,
   type SuggestionAction,
   transition,
   wake,
@@ -100,6 +104,38 @@ export type Failure = {
   detail: string;
 };
 export type Result<T> = { ok: true; value: T } | Failure;
+
+export interface PreparedProposal {
+  topic: Topic;
+  pack: RulePack;
+  notes: string | undefined;
+  repo: Repository;
+  snapshot: Snapshot;
+  suggestion: Suggestion;
+  results: CheckResult[];
+}
+
+export interface ProposalService {
+  settings: ProposeSettings;
+  availability(principal: Principal, repoId: string, opts?: { waiveOptIn?: boolean }): Promise<DraftAvailability>;
+  prepare(
+    principal: Principal,
+    repoId: string,
+    body: { topicId: string; notes?: string },
+    opts?: { waiveOptIn?: boolean },
+  ): Promise<Result<PreparedProposal>>;
+  start(principal: Principal, repoId: string, body: { topicId: string; notes?: string }): Promise<Result<Proposal>>;
+  apply(principal: Principal, id: string): Promise<Result<Proposal>>;
+  discard(principal: Principal, id: string): Promise<Result<Proposal>>;
+  tick(): Promise<void>;
+  get(id: string): Promise<{ proposal: Proposal; runs: AgentRunRecord[] } | null>;
+  patch(proposal: Proposal): string;
+  actionsFor(proposal: Proposal, principal: Principal): Array<"apply" | "discard">;
+  branchOf(proposal: Pick<Proposal, "topicId" | "id">): string;
+  topicTitle(id: string): string;
+  commitMessage: typeof commitMessage;
+  isActive(status: ProposalStatus): boolean;
+}
 const fail = (status: Failure["status"], code: string, detail: string): Failure => ({
   ok: false,
   status,
@@ -131,7 +167,7 @@ const friendly: Record<string, string> = {
 };
 const explain = (code: string, message: string) => friendly[code] ?? message;
 
-export function createProposalService(deps: ProposalServiceDeps) {
+export function createProposalService(deps: ProposalServiceDeps): ProposalService {
   const settings: ProposeSettings = { ...DEFAULT_PROPOSE_SETTINGS, ...deps.settings };
   const topics = new Map<string, { topic: Topic; pack: RulePack }>();
   for (const pack of deps.packs) for (const t of Object.values(pack.topics)) topics.set(t.id, { topic: t, pack });
@@ -178,7 +214,11 @@ export function createProposalService(deps: ProposalServiceDeps) {
    * Can this person start a Draft on this repository now, and if not, why. `waiveOptIn`: "Claim and draft CODEOWNERS"
    * needs no team opt-in (the claim is the opt-in); the role and the daily limit still apply.
    */
-  async function availability(principal: Principal, repoId: string, opts: { waiveOptIn?: boolean } = {}) {
+  async function availability(
+    principal: Principal,
+    repoId: string,
+    opts: { waiveOptIn?: boolean } = {},
+  ): Promise<DraftAvailability> {
     const base = { owner: settings.owner, remaining: await remaining(repoId) };
     const no = (reason: string, detail: string) => ({ ...base, available: false, reason, detail });
     if (!deps.client) return no("no_agent_host", "Drafts are off in this deployment: there is no agent host.");
@@ -199,7 +239,7 @@ export function createProposalService(deps: ProposalServiceDeps) {
     repoId: string,
     body: { topicId: string; notes?: string },
     opts: { waiveOptIn?: boolean } = {},
-  ) {
+  ): Promise<Result<PreparedProposal>> {
     const can = await availability(principal, repoId, opts);
     if (!can.available) {
       const status = can.reason === "no_agent_host" ? 503 : can.reason === "limit_reached" ? 429 : 403;
@@ -234,7 +274,7 @@ export function createProposalService(deps: ProposalServiceDeps) {
       }
       const assessment = await u.assessments.latestForRepo(repoId);
       const results = assessment ? await u.assessments.results(assessment.id) : [];
-      return { ok: true as const, topic, pack, notes, repo, snapshot, suggestion: s, results };
+      return { ok: true as const, value: { topic, pack, notes, repo, snapshot, suggestion: s, results } };
     });
   }
 
@@ -243,9 +283,9 @@ export function createProposalService(deps: ProposalServiceDeps) {
     repoId: string,
     body: { topicId: string; notes?: string },
   ): Promise<Result<Proposal>> {
-    const prepared = await prepare(principal, repoId, body);
-    if (!prepared.ok) return prepared;
-    const { topic, pack, notes, repo, snapshot, suggestion, results } = prepared;
+    const preparedResult = await prepare(principal, repoId, body);
+    if (!preparedResult.ok) return preparedResult;
+    const { topic, pack, notes, repo, snapshot, suggestion, results } = preparedResult.value;
     const now = deps.now();
 
     const id = newId("prop", now.getTime());
@@ -781,5 +821,3 @@ export function createProposalService(deps: ProposalServiceDeps) {
     isActive: (s: ProposalStatus) => ACTIVE_PROPOSAL_STATUSES.includes(s),
   };
 }
-
-export type ProposalService = ReturnType<typeof createProposalService>;

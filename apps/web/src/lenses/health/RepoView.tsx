@@ -2,6 +2,7 @@ import type { CheckDetailDto, RepoDetail } from "@footing/api-contract";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMe, usePackInfo, useRepo, useSuggestions, useTeams } from "../../api/client.ts";
+import { ClaimDraftAction } from "../../ui/ClaimDraftAction.tsx";
 import { DraftAction } from "../../ui/DraftAction.tsx";
 import { DraftsList } from "../../ui/DraftsList.tsx";
 import { fmtAgo, fmtBytes, fmtDate, fmtDateTime, fmtMs, fmtValue } from "../../ui/format.ts";
@@ -110,7 +111,7 @@ export function RepoView() {
               <p className="small muted" style={{ margin: "0.4rem 0 0" }}>
                 {lastChange(history, r.assessment.level, r.assessment.createdAt)} Checked{" "}
                 {fmtDateTime(r.assessment.createdAt)}.{" "}
-                {!mineTeam && r.teams.length === 0 && "No team owns this repo yet."}
+                {!mineTeam && r.teams.length === 0 && !r.claim && "No team owns this repo yet."}
               </p>
             </>
           )}
@@ -120,13 +121,15 @@ export function RepoView() {
           <dl className="kv">
             <dt>Owners</dt>
             <dd>
-              {r.codeowners === null
-                ? "Not collected"
-                : r.codeowners.path === null
-                  ? "No CODEOWNERS file"
-                  : r.codeowners.defaultOwners.length > 0
-                    ? `${r.codeowners.defaultOwners.join(" ")} (CODEOWNERS)`
-                    : "CODEOWNERS has no default owner"}
+              {r.codeowners?.defaultOwners.length
+                ? `${r.codeowners.defaultOwners.join(" ")} (CODEOWNERS)`
+                : r.claim
+                  ? `Claimed by ${r.claim.owner.name} (${r.claim.owner.kind}) (Footing)`
+                  : r.codeowners === null
+                    ? "Not collected"
+                    : r.codeowners.path === null
+                      ? "No CODEOWNERS file"
+                      : "CODEOWNERS has no default owner"}
             </dd>
             <dt>Tech</dt>
             <dd>{r.tech.join(", ") || "–"}</dd>
@@ -140,6 +143,7 @@ export function RepoView() {
             <dd>{r.visibility ?? "–"}</dd>
           </dl>
         </div>
+        <ClaimDraftAction repoId={r.id} />
       </div>
 
       <div className="card">
@@ -172,7 +176,11 @@ export function RepoView() {
                     </Link>
                   </span>
                   {topic?.draftable ? (
-                    <DraftAction repoId={r.id} topicId={topic.id} topicTitle={topic.title} remedy={topic.remedy} />
+                    topic.id === "codeowners" && !r.codeowners?.defaultOwners.length ? (
+                      <span className="muted small">Use the repository ownership action above.</span>
+                    ) : (
+                      <DraftAction repoId={r.id} topicId={topic.id} topicTitle={topic.title} remedy={topic.remedy} />
+                    )
                   ) : (
                     <span className="muted small">Use the practice steps in Improve.</span>
                   )}

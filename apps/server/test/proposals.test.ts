@@ -10,14 +10,15 @@ import {
   fakeAgentRunClient,
   manualClock,
 } from "@footing/agent-run-fake";
-import type { DraftAvailability, ProposalDto } from "@footing/api-contract";
+import type { DraftAvailability, OwnershipDto, ProposalDto } from "@footing/api-contract";
 import type { TeamConfig } from "@footing/config";
-import { type Fact, newId } from "@footing/domain";
+import { type Fact, newId, type RepoClaim } from "@footing/domain";
 import { devIdentityProvider } from "@footing/identity-dev";
 import type { PullRequestState, Store, TreeEntry } from "@footing/ports";
 import { ENGINE_VERSION, evaluatePack, gitBlobSha, loadRulePackDir, recordSuggestions } from "@footing/rules";
 import { openSqliteStore } from "@footing/store-sqlite";
 import { createApp } from "../src/app.ts";
+import { createOwnershipService } from "../src/ownership.ts";
 import { createProposalService, type ProposeSettings, type RepoAccess } from "../src/proposal-service.ts";
 import { draftsOptIn } from "../src/teams.ts";
 
@@ -52,6 +53,7 @@ const FOOTING_AGENT: FakeAgent = {
 const identity = devIdentityProvider({ userId: "lead", displayName: "Lead" }, {}, [
   { userId: "ada", displayName: "Ada", roles: ["viewer", "contributor"] },
   { userId: "bob", displayName: "Bob", roles: ["viewer", "contributor"] },
+  { userId: "team-ada", displayName: "Team Ada", roles: ["viewer", "contributor"], teams: ["core"] },
   { userId: "val", displayName: "Val", roles: ["viewer"] },
 ]);
 
@@ -116,7 +118,7 @@ function memoryRepo(base: Record<string, string> = { "README.md": README }) {
   };
 }
 
-async function seeded(): Promise<{ store: Store; repoId: string }> {
+async function seeded(defaultOwners: string[] = []): Promise<{ store: Store; repoId: string }> {
   const store = openSqliteStore(":memory:");
   const at = new Date("2026-12-09T10:00:00.000Z");
   const iso = at.toISOString();
@@ -165,7 +167,7 @@ async function seeded(): Promise<{ store: Store; repoId: string }> {
     },
     { key: "git.default_branch.last_commit_at", value: iso, source: "collector:git@0", observedAt: iso },
     { key: "codeowners.path", value: null, source: "analyzer:codeowners@0", observedAt: iso },
-    { key: "codeowners.default_owners", value: [], source: "analyzer:codeowners@0", observedAt: iso },
+    { key: "codeowners.default_owners", value: defaultOwners, source: "analyzer:codeowners@0", observedAt: iso },
     { key: "codeowners.errors", value: [], source: "analyzer:codeowners@0", observedAt: iso },
   ];
   const ev = evaluatePack(pack, facts, { now: at });
@@ -214,6 +216,8 @@ interface SetupOptions {
   noClient?: boolean;
   draft?: (req: ParsedAgentRunRequest) => FakeOutcome;
   publish?: (req: ParsedAgentRunRequest) => FakeOutcome;
+  /** Repository CODEOWNERS owners, when testing declared-owner precedence. */
+  defaultOwners?: string[];
   /** The repository's files at the base commit (default: a README). */
   base?: Record<string, string>;
 }
@@ -229,7 +233,7 @@ const goodDraft = (): FakeOutcome => ({
 });
 
 async function setup(opts: SetupOptions = {}) {
-  const { store, repoId } = await seeded();
+  const { store, repoId } = await seeded(opts.defaultOwners);
   const clock = manualClock("2026-12-10T09:00:00.000Z");
   const repo = memoryRepo(opts.base);
   const client = fakeAgentRunClient({
@@ -257,11 +261,24 @@ async function setup(opts: SetupOptions = {}) {
     client: opts.noClient ? null : client,
     access: async () => repo.access,
     packs: [pack],
-    optedIn: draftsOptIn(teams, () => store.read.inventory()),
+    optedIn: draftsOptIn(
+      teams,
+      () => store.read.inventory(),
+      (repoId) => store.tx((u) => u.claims.active(repoId)),
+    ),
     settings: opts.settings,
     now: () => clock.now(),
   });
-  const app = createApp({ store, identity, packs: [pack], teams, now: () => clock.now(), proposals: service });
+  const ownership = createOwnershipService({ store, teams, proposals: service, now: () => clock.now() });
+  const app = createApp({
+    store,
+    identity,
+    packs: [pack],
+    teams,
+    now: () => clock.now(),
+    proposals: service,
+    ownership,
+  });
   const call = async <T = unknown>(path: string, init: RequestInit = {}, user = "ada") => {
     const res = await app.request(path, {
       ...init,
@@ -279,6 +296,15 @@ async function setup(opts: SetupOptions = {}) {
   const get = (id: string, user = "ada") => call<ProposalDto>(`/api/v1/proposals/${id}`, {}, user);
   const act = (id: string, name: string, user = "ada") =>
     call<ProposalDto>(`/api/v1/proposals/${id}:${name}`, { method: "POST" }, user);
+  const getOwnership = (user = "ada") => call<OwnershipDto>(`/api/v1/repos/${repoId}/ownership`, {}, user);
+  const claimRepo = (body: unknown = {}, user = "ada") =>
+    call<OwnershipDto>(`/api/v1/repos/${repoId}:claim`, { method: "POST", body: JSON.stringify(body) }, user);
+  const claimAndDraft = (body: unknown, user = "ada") =>
+    call<{ ownership: OwnershipDto; proposal: ProposalDto }>(
+      `/api/v1/repos/${repoId}:claim-and-draft`,
+      { method: "POST", body: JSON.stringify(body) },
+      user,
+    );
   const suggestion = async () =>
     (await store.tx((u) => u.suggestions.list({ repoId, topicId: "agents-md" })))[0] ?? null;
   /** Ticks until no run is in flight, moving the clock to each next poll. */
@@ -292,7 +318,24 @@ async function setup(opts: SetupOptions = {}) {
     }
     throw new Error("runs did not settle");
   }
-  return { store, repoId, clock, repo, client, service, call, start, get, act, suggestion, settle };
+  return {
+    store,
+    repoId,
+    clock,
+    repo,
+    client,
+    service,
+    ownership,
+    call,
+    start,
+    get,
+    act,
+    getOwnership,
+    claimRepo,
+    claimAndDraft,
+    suggestion,
+    settle,
+  };
 }
 
 describe("drafts: start", () => {
@@ -359,6 +402,138 @@ describe("drafts: start", () => {
     const twice = await t.start();
     expect(twice.status).toBe(409);
     expect(twice.body).toMatchObject({ code: "not_open" });
+  });
+});
+
+describe("repository claims and claim-and-draft", () => {
+  test("an unowned repo lets a contributor claim and draft CODEOWNERS without team opt-in", async () => {
+    const s = await setup({ teams: [] });
+    const before = await s.getOwnership();
+    expect(before.status).toBe(200);
+    expect(before.body.claimAndDraft).toMatchObject({ available: true, mode: "claim-and-draft", reason: null });
+
+    const started = await s.claimAndDraft({ handle: "@ada" });
+    expect(started.status).toBe(202);
+    expect(started.body.proposal).toMatchObject({ topicId: "codeowners", notes: "* @ada", status: "drafting" });
+    expect(started.body.ownership.claim?.owner).toEqual({ kind: "person", id: "ada", name: "Ada" });
+    expect((await s.getOwnership()).body.handle).toBe("@ada");
+
+    await s.service.tick();
+    const request = s.client.submitted[0] as ParsedAgentRunRequest;
+    expect(request.input).toMatchObject({ topic: "codeowners", notes: "* @ada" });
+  });
+
+  test("a person claim opts in only that person; a team claim opts in its members", async () => {
+    const person = await setup({ teams: [] });
+    expect((await person.claimRepo()).status).toBe(201);
+    expect((await person.call<DraftAvailability>(`/api/v1/repos/${person.repoId}/drafts`)).body.available).toBe(true);
+    expect(
+      (await person.call<DraftAvailability>(`/api/v1/repos/${person.repoId}/drafts`, {}, "bob")).body,
+    ).toMatchObject({
+      available: false,
+      reason: "not_opted_in",
+    });
+    expect((await person.start({ topicId: "agents-md" })).status).toBe(202);
+    expect((await person.start({ topicId: "agents-md" }, "bob")).status).toBe(403);
+
+    const team = await setup({ teams: [{ ...TEAM, drafts: false }] });
+    expect((await team.claimRepo({ team: "core" }, "team-ada")).status).toBe(201);
+    const inventory = await team.call<{
+      items: Array<{ teams: string[]; claim: { owner: { kind: string; id: string; name: string } } | null }>;
+    }>("/api/v1/repos", {}, "team-ada");
+    expect(inventory.body.items[0]?.teams).toContain("core");
+    expect(inventory.body.items[0]?.claim?.owner).toEqual({ kind: "team", id: "core", name: "Core" });
+    const teamList = await team.call<{ items: Array<{ id: string; repos: number }> }>("/api/v1/teams", {}, "team-ada");
+    expect(teamList.body.items.find((entry) => entry.id === "core")?.repos).toBe(1);
+    expect(
+      (await team.call<DraftAvailability>(`/api/v1/repos/${team.repoId}/drafts`, {}, "team-ada")).body.available,
+    ).toBe(true);
+    expect((await team.call<DraftAvailability>(`/api/v1/repos/${team.repoId}/drafts`, {}, "bob")).body.reason).toBe(
+      "not_opted_in",
+    );
+  });
+
+  test("declared CODEOWNERS wins, viewers cannot claim, and the daily limit remains enforced", async () => {
+    const declared = await setup({ teams: [], defaultOwners: ["@contoso/core"] });
+    const state = await declared.getOwnership();
+    expect(state.body).toMatchObject({ source: "codeowners", claim: null });
+    expect(state.body.actions).not.toContain("claim");
+    expect(state.body.claimAndDraft).toMatchObject({ available: false, reason: "declared_owner" });
+    expect((await declared.claimRepo()).status).toBe(409);
+    await declared.store.tx((u) =>
+      u.claims.put({
+        id: newId("claim"),
+        repoId: declared.repoId,
+        owner: { kind: "person", id: "ada", name: "Ada" },
+        claimedBy: "ada",
+        claimedByName: "Ada",
+        claimedAt: "2026-12-10T09:00:00.000Z",
+        endedAt: null,
+        endedBy: null,
+        endReason: null,
+      } satisfies RepoClaim),
+    );
+    const merged = await declared.getOwnership();
+    expect(merged.body).toMatchObject({
+      source: "codeowners",
+      declaredOwners: ["@contoso/core"],
+      claim: { owner: { kind: "person", id: "ada" } },
+      history: [{ endedAt: null }],
+    });
+    expect(merged.body.actions).toContain("release");
+    expect(merged.body.actions).not.toContain("claim");
+
+    const viewer = await setup({ teams: [] });
+    expect((await viewer.getOwnership("val")).body.claimAndDraft).toMatchObject({
+      available: false,
+      reason: "not_contributor",
+    });
+    expect((await viewer.claimRepo({}, "val")).status).toBe(403);
+
+    const limited = await setup({ teams: [], settings: { perRepoDailyLimit: 0 } });
+    expect((await limited.getOwnership()).body.claimAndDraft).toMatchObject({
+      available: false,
+      reason: "limit_reached",
+      remaining: 0,
+    });
+  });
+
+  test("claim release and admin reassignment are retained and audited", async () => {
+    const s = await setup({ teams: [TEAM] });
+    expect((await s.claimRepo()).status).toBe(201);
+    expect((await s.call(`/api/v1/repos/${s.repoId}:release`, { method: "POST" }, "bob")).status).toBe(403);
+    const released = await s.call<OwnershipDto>(`/api/v1/repos/${s.repoId}:release`, { method: "POST" });
+    expect(released.status).toBe(200);
+    expect(released.body).toMatchObject({ claim: null, history: [{ endReason: "released", endedBy: "ada" }] });
+
+    expect((await s.claimRepo()).status).toBe(201);
+    const reassigned = await s.call<OwnershipDto>(
+      `/api/v1/repos/${s.repoId}:reassign`,
+      { method: "POST", body: JSON.stringify({ to: { kind: "team", id: "core" } }) },
+      "lead",
+    );
+    expect(reassigned.status).toBe(200);
+    expect(reassigned.body).toMatchObject({ claim: { owner: { kind: "team", id: "core" } } });
+    expect(reassigned.body.history).toHaveLength(3);
+    expect(reassigned.body.history).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          owner: { kind: "person", id: "ada", name: "Ada" },
+          endReason: "reassigned",
+          endedBy: "lead",
+        }),
+        expect.objectContaining({
+          owner: { kind: "person", id: "ada", name: "Ada" },
+          endReason: "released",
+          endedBy: "ada",
+        }),
+        expect.objectContaining({ owner: { kind: "team", id: "core", name: "Core" }, endedAt: null }),
+      ]),
+    );
+    const audit = await s.store.tx((u) => u.audit.list({ target: s.repoId }));
+    expect(audit.map((event) => event.action)).toEqual(
+      expect.arrayContaining(["ownership.claim", "ownership.release", "ownership.reassign"]),
+    );
   });
 });
 

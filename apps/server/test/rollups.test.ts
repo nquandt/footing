@@ -72,6 +72,7 @@ function item(id: string, over: Partial<RepoListItem> = {}): RepoListItem {
       checks: [{ checkId: "agents-md.present", status: "pass", reason: "" }],
     },
     teams: [],
+    claim: null,
     ...over,
   };
 }

@@ -1,4 +1,7 @@
 import type {
+  ClaimActionName,
+  ClaimAndDraftBody,
+  ClaimAndDraftResponse,
   CliInfoDto,
   CliTicketDto,
   CollectJobDto,
@@ -6,6 +9,7 @@ import type {
   DraftAvailability,
   MeResponse,
   MigrationDto,
+  OwnershipDto,
   ProposalActionName,
   ProposalDto,
   ProposalListResponse,
@@ -225,6 +229,50 @@ export function useStartProposal() {
     mutationFn: ({ repoId, body }: { repoId: string; body: StartProposalBody }) =>
       post<ProposalDto>(`/api/v1/repos/${encodeURIComponent(repoId)}/proposals`, body),
     onSuccess: refresh,
+  });
+}
+
+/** Ownership claims for a repo, including the caller's claim actions and remembered CODEOWNERS handle. */
+export const useOwnership = (repoId: string) =>
+  useQuery({
+    queryKey: ["ownership", repoId],
+    queryFn: () => get<OwnershipDto>(`/api/v1/repos/${encodeURIComponent(repoId)}/ownership`),
+  });
+
+function useOwnershipRefresh() {
+  const qc = useQueryClient();
+  return (repoId: string, dto?: OwnershipDto) => {
+    if (dto) qc.setQueryData(["ownership", repoId], dto);
+    void qc.invalidateQueries({ queryKey: ["ownership", repoId] });
+    void qc.invalidateQueries({ queryKey: ["repo", repoId] });
+    void qc.invalidateQueries({ queryKey: ["repos"] });
+    void qc.invalidateQueries({ queryKey: ["teams"] });
+    void qc.invalidateQueries({ queryKey: ["rollup"] });
+    void qc.invalidateQueries({ queryKey: ["proposals"] });
+    void qc.invalidateQueries({ queryKey: ["suggestions"] });
+    void qc.invalidateQueries({ queryKey: ["drafts", repoId] });
+  };
+}
+
+export function useClaimAction() {
+  const refresh = useOwnershipRefresh();
+  return useMutation({
+    mutationFn: ({ repoId, action, body }: { repoId: string; action: ClaimActionName; body?: object }) =>
+      post<OwnershipDto>(`/api/v1/repos/${encodeURIComponent(repoId)}:${action}`, body),
+    onSuccess: (dto, variables) => refresh(variables.repoId, dto),
+  });
+}
+
+export function useClaimAndDraft() {
+  const refreshOwnership = useOwnershipRefresh();
+  const refreshProposal = useProposalRefresh();
+  return useMutation({
+    mutationFn: ({ repoId, body }: { repoId: string; body: ClaimAndDraftBody }) =>
+      post<ClaimAndDraftResponse>(`/api/v1/repos/${encodeURIComponent(repoId)}:claim-and-draft`, body),
+    onSuccess: (result, variables) => {
+      refreshOwnership(variables.repoId, result.ownership);
+      refreshProposal(result.proposal);
+    },
   });
 }
 

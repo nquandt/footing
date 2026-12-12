@@ -15,31 +15,41 @@ import { Empty, ErrorNote, Loading, NoData } from "../../ui/states.tsx";
 const route = getRouteApi("/inventory");
 type Search = ReturnType<typeof route.useSearch>;
 
-export type OwnerState = "declared" | "no-default" | "none" | "unknown";
+export type OwnerState = "declared" | "claimed" | "no-default" | "none" | "unknown";
 export const OWNER_LABEL: Record<OwnerState, string> = {
   declared: "Declared (CODEOWNERS *)",
+  claimed: "Claimed in Footing",
   "no-default": "CODEOWNERS, no default owner",
   none: "No CODEOWNERS",
   unknown: "Not collected",
 };
 
 export function ownerState(r: RepoListItem): OwnerState {
+  if (r.codeowners?.defaultOwners.length) return "declared";
+  if (r.claim) return "claimed";
   if (!r.codeowners) return "unknown";
   if (!r.codeowners.path) return "none";
-  return r.codeowners.defaultOwners.length > 0 ? "declared" : "no-default";
+  return "no-default";
 }
 
 export function filterRepos(
   items: RepoListItem[],
   s: Search,
-  me: { pins: ReadonlySet<string>; teams: ReadonlySet<string> } = { pins: new Set(), teams: new Set() },
+  me: { pins: ReadonlySet<string>; teams: ReadonlySet<string>; userId?: string } = {
+    pins: new Set(),
+    teams: new Set(),
+  },
 ): RepoListItem[] {
   const q = s.q?.toLowerCase();
   return items.filter((r) => {
     if (s.pinned && !me.pins.has(r.id)) return false;
-    if (s.team === "mine" && !r.teams.some((t) => me.teams.has(t))) return false;
-    if (s.team === "none" && r.teams.length > 0) return false;
-    if (s.team && s.team !== "mine" && s.team !== "none" && !r.teams.includes(s.team)) return false;
+    if (
+      s.team === "mine" &&
+      !r.teams.some((t) => me.teams.has(t)) &&
+      !(r.claim?.owner.kind === "person" && r.claim.owner.id === me.userId)
+    )
+      return false;
+    if (s.team === "none" && (r.teams.length > 0 || r.claim !== null)) return false;
     if (s.archived === "only" ? !r.archived : s.archived !== "include" && r.archived) return false;
     if (q && !`${r.key} ${r.name} ${r.tech.join(" ")}`.toLowerCase().includes(q)) return false;
     if (s.platform && r.platform !== s.platform) return false;
@@ -83,11 +93,14 @@ export function InventoryLens() {
   const teams = useTeams();
   const teamName = new Map((teams.data?.items ?? []).map((t) => [t.id, t.name]));
   const mine = useMemo(
-    () => ({ pins: new Set(me.data?.pins ?? []), teams: new Set(me.data?.teams.map((t) => t.id) ?? []) }),
+    () => ({
+      pins: new Set(me.data?.pins ?? []),
+      teams: new Set(me.data?.teams.map((t) => t.id) ?? []),
+      userId: me.data?.userId,
+    }),
     [me.data],
   );
   const items = repos.data ?? [];
-
   const set = (patch: Partial<Search>) => navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
   const facets = useMemo(
@@ -346,8 +359,15 @@ export function InventoryLens() {
                             </Link>
                           ))}
                         </span>
+                      ) : r.claim && !r.codeowners?.defaultOwners.length ? (
+                        <span>Claimed by {r.claim.owner.name}</span>
                       ) : (
                         <span className="muted">–</span>
+                      )}
+                      {r.teams.length === 0 && !r.claim && me.data?.roles.includes("contributor") && (
+                        <Link className="small" to="/repos/$repoId" params={{ repoId: r.id }}>
+                          Claim and draft
+                        </Link>
                       )}
                     </td>
                     <td className="wrap" style={{ minWidth: 140 }}>
@@ -356,6 +376,8 @@ export function InventoryLens() {
                     <td title={OWNER_LABEL[os]}>
                       {os === "declared" ? (
                         r.codeowners?.defaultOwners.join(" ")
+                      ) : os === "claimed" ? (
+                        <span>Claimed by {r.claim?.owner.name}</span>
                       ) : (
                         <span className="muted">{os === "unknown" ? "–" : os === "none" ? "none" : "no default"}</span>
                       )}

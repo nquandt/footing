@@ -16,10 +16,13 @@ import {
   type UsageDto,
 } from "@footing/api-contract";
 import type { TeamConfig } from "@footing/config";
+import type { RepoClaim } from "@footing/domain";
 import type { CollectJobRecord, IdentityProvider, InventoryRow, Principal, Store } from "@footing/ports";
 import type { RulePack, Topic } from "@footing/rules";
 import { Hono } from "hono";
 import { type CliStore, type CliTickets, cliRoutes, cliTickets } from "./cli-release.ts";
+import type { OwnershipService } from "./ownership.ts";
+import { ownershipRoutes } from "./ownership.ts";
 import type { ProposalService } from "./proposal-service.ts";
 import { proposalRoutes } from "./proposals.ts";
 import { rollup } from "./rollups.ts";
@@ -74,7 +77,11 @@ export async function readTextWithin(req: Request, max: number): Promise<string 
   return new TextDecoder().decode(all);
 }
 
-export function toRepoListItem(row: InventoryRow, teamsFor: (i: RepoListItem) => string[] = () => []): RepoListItem {
+export function toRepoListItem(
+  row: InventoryRow,
+  teamsFor: (i: RepoListItem) => string[] = () => [],
+  claim: RepoClaim | null = null,
+): RepoListItem {
   const f = row.facts;
   const languages = Array.isArray(f["tech.languages"])
     ? (f["tech.languages"] as Array<{ name: string }>).map((l) => l.name)
@@ -118,8 +125,11 @@ export function toRepoListItem(row: InventoryRow, teamsFor: (i: RepoListItem) =>
         }
       : null,
     teams: [],
+    claim: claim ? { owner: claim.owner, claimedAt: claim.claimedAt, claimedByName: claim.claimedByName } : null,
   };
   item.teams = teamsFor(item);
+  if (!item.codeowners?.defaultOwners.length && claim?.owner.kind === "team" && !item.teams.includes(claim.owner.id))
+    item.teams.push(claim.owner.id);
   return item;
 }
 
@@ -227,6 +237,8 @@ export interface AppDeps {
    * hides Draft.
    */
   proposals?: ProposalService | null;
+  /** Manual ownership source: claims, audit history and claim-and-draft routes. */
+  ownership?: OwnershipService | null;
 }
 
 /** A run webhook body is `{ id, status, updatedAt }`: anything much larger is not one. */
@@ -240,9 +252,13 @@ export function createApp(deps: AppDeps) {
   const titles = new Map([...checkDefs.values()].map((c) => [c.id, c.title ?? c.id]));
   const teams = deps.teams ?? [];
   const matchTeams = teamMatcher(teams);
-  const item = (row: InventoryRow) => toRepoListItem(row, matchTeams);
+  const item = (row: InventoryRow, claim?: RepoClaim) => toRepoListItem(row, matchTeams, claim ?? null);
+  const itemsWithClaims = async (rows: InventoryRow[]) => {
+    const activeClaims = new Map((await deps.store.tx((u) => u.claims.listActive())).map((c) => [c.repoId, c]));
+    return rows.map((row) => item(row, activeClaims.get(row.repo.id)));
+  };
   const teamDtos = async (): Promise<TeamDto[]> => {
-    const items = (await deps.store.read.inventory()).map(item);
+    const items = await itemsWithClaims(await deps.store.read.inventory());
     return teams.map((t) => ({
       id: t.id,
       name: t.name,
@@ -343,7 +359,7 @@ export function createApp(deps: AppDeps) {
     const offset = q.data.cursor ? Number.parseInt(atob(q.data.cursor), 10) || 0 : 0;
     const page = rows.slice(offset, offset + q.data.limit);
     const next = offset + q.data.limit < rows.length ? btoa(String(offset + q.data.limit)) : null;
-    const body: RepoListResponse = { items: page.map(item), nextCursor: next };
+    const body: RepoListResponse = { items: await itemsWithClaims(page), nextCursor: next };
     return c.json(body);
   });
 
@@ -362,8 +378,10 @@ export function createApp(deps: AppDeps) {
     });
     const detail = row.assessment ? await deps.store.read.assessmentDetail(row.assessment.id) : null;
     const history = await deps.store.read.assessmentHistory({ repoId: id });
+    const [repoItem] = await itemsWithClaims([row]);
+    if (!repoItem) return problem(404, "Not found", `no repository ${id}`);
     const body: RepoDetail = {
-      ...item(row),
+      ...repoItem,
       fork: row.repo.fork,
       sizeKb: row.repo.sizeKb ?? null,
       firstSeenAt: row.repo.firstSeenAt,
@@ -401,10 +419,9 @@ export function createApp(deps: AppDeps) {
     const rows = await deps.store.read.inventory({ connectionId: q.data.connection });
     if (q.data.team && !teams.some((t) => t.id === q.data.team))
       return problem(404, "Not found", `no team ${q.data.team}`);
-    const items = rows
-      .filter((r) => !q.data.namespace || r.namespacePath === q.data.namespace)
-      .map(item)
-      .filter((i) => !q.data.team || i.teams.includes(q.data.team));
+    const items = await itemsWithClaims(
+      rows.filter((r) => !q.data.namespace || r.namespacePath === q.data.namespace),
+    ).then((items) => items.filter((i) => !q.data.team || i.teams.includes(q.data.team)));
     const history = await deps.store.read.assessmentHistory();
     return c.json(
       rollup(
@@ -434,21 +451,19 @@ export function createApp(deps: AppDeps) {
 
   app.get("/api/v1/migration", async (c) => {
     const rows = (await deps.store.read.inventory()).filter((r) => r.connection.kind === "azure-devops");
-    const items: MigrationDto["items"] = rows.map((r) => {
-      const i = item(r);
-      return {
-        id: i.id,
-        key: i.key,
-        name: i.name,
-        url: i.url,
-        project: i.namespace,
-        archived: i.archived,
-        lastChangedAt: i.lastChangedAt,
-        owners: i.codeowners?.defaultOwners ?? [],
-        status: "untracked",
-        level: i.assessment?.level ?? null,
-      };
-    });
+    const repoItems = await itemsWithClaims(rows);
+    const items: MigrationDto["items"] = repoItems.map((i) => ({
+      id: i.id,
+      key: i.key,
+      name: i.name,
+      url: i.url,
+      project: i.namespace,
+      archived: i.archived,
+      lastChangedAt: i.lastChangedAt,
+      owners: i.codeowners?.defaultOwners ?? [],
+      status: "untracked",
+      level: i.assessment?.level ?? null,
+    }));
     const projects = new Map<string, MigrationDto["projects"][number]>();
     for (const r of rows) {
       const p = projects.get(r.namespacePath) ?? { project: r.namespacePath, repos: 0, archived: 0, quiet: 0 };
@@ -554,6 +569,7 @@ export function createApp(deps: AppDeps) {
   });
 
   suggestionRoutes(app, { store: deps.store, now });
+  if (deps.ownership) ownershipRoutes(app, { service: deps.ownership });
   if (deps.proposals) proposalRoutes(app, { store: deps.store, service: deps.proposals });
   // After the /api/* sign-in: /api/v1/cli* needs a Footing role; /cli/download needs a ticket only.
   cliRoutes(app, { store: deps.cli ?? null, tickets: deps.cliTickets ?? cliTickets(), now });

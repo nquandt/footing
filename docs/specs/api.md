@@ -53,8 +53,13 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 | Method & path | Purpose | Role | Phase |
 | --- | --- | --- | --- |
 | `GET /api/v1/me` | identity, roles, teams, linked platform authorizations | viewer | 1 |
-| `GET /api/v1/repos` | inventory; filters: `connection`, `namespace`, `team`, `owner_confidence`, `archetype`, `tech`, `archived`, `level`, `q` | viewer | 1 |
+| `GET /api/v1/repos` | inventory with teams and active manual claims; filters: `connection`, `namespace`, `team`, `owner_confidence`, `archetype`, `tech`, `archived`, `level`, `q` | viewer | 1 |
 | `GET /api/v1/repos/{id}` | repo detail: facts summary, ownership claims, latest assessment | viewer | 1 |
+| `GET /api/v1/repos/{id}/ownership` | declared CODEOWNERS owners, active manual claim and history, actions, remembered handle and claim-and-draft availability | viewer | 1 |
+| `POST /api/v1/repos/{id}:claim` `{ team? }` | claim for the caller or one of their teams when CODEOWNERS has no default owner; `201` with ownership, `403` for non-contributors or a non-member team, `409` when facts are missing, an owner exists or the repo is already claimed | contributor | 1 |
+| `POST /api/v1/repos/{id}:release` | end the active claim; writes history and audit event | claimant / team member / admin | 1 |
+| `POST /api/v1/repos/{id}:reassign` `{ to: { kind: "person", id, name? } | { kind: "team", id } }` | end the old claim and create the new active claim; admins only | admin | 1 |
+| `POST /api/v1/repos/{id}:claim-and-draft` `{ team?, handle, notes? }` | claim (unless already claimed by the caller/team), then start the `codeowners` Draft with default notes `* <handle>`; no team opt-in, but contributor role and daily limit apply; `202` with ownership and proposal | contributor | 1 |
 | `GET /api/v1/repos/{id}/assessments` | history | viewer | 2 |
 | `GET /api/v1/teams` / `{id}` | teams, owned repos, contacts | viewer | 1 |
 | `GET /api/v1/rollups/company` | level distribution, health signals, trend | viewer | 2 |
@@ -64,8 +69,8 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 | `GET /api/v1/repos/{id}/suggestions` | opportunities | viewer | 3 |
 | `GET /api/v1/suggestions?state=&topic=&repo=` | opportunities across repos (the Improve lens) | viewer | 3 |
 | `POST /api/v1/suggestions/{id}:snooze` · `:wont-adopt` · `:reopen` · `:assign` · `:unassign` | suggestion state; assignee = the person owning the improvement | contributor | 3 |
-| `POST /api/v1/repos/{id}/proposals` `{ topicId, notes? }` | start a Draft: an agent run owned per `agent.propose.owner` (`on-behalf-of` the engineer by default). `202` with the proposal; `403 not_opted_in` when no team that owns the repo has opted in, `429 limit_reached` at the per-repo daily limit, `400 notes_needed` for a draft-with-input topic without notes, `409 not_open` when the suggestion is not open, `503 no_agent_host` when the deployment has no agent host | contributor | 3 |
-| `GET /api/v1/repos/{id}/drafts` | can the caller start a Draft here: `{ available, reason, detail, owner, remaining }` (the web app shows the reason) | viewer | 3 |
+| `POST /api/v1/repos/{id}/proposals` `{ topicId, notes? }` | start a Draft: an agent run owned per `agent.propose.owner` (`on-behalf-of` the engineer by default). `202` with the proposal; `403 not_opted_in` when no team with `drafts: true` owns the repo and the caller has no manual claim, `429 limit_reached` at the per-repo daily limit, `400 notes_needed` for a draft-with-input topic without notes, `409 not_open` when the suggestion is not open, `503 no_agent_host` when the deployment has no agent host | contributor | 3 |
+| `GET /api/v1/repos/{id}/drafts` | can the caller start a Draft here: `{ available, reason, detail, owner, remaining }`; manual claims opt in their claimant or team members while CODEOWNERS has no default owner | viewer | 3 |
 | `GET /api/v1/proposals` (`?repo=`, `?status=`, `?mine=true`) | proposals, newest first | viewer | 3 |
 | `GET /api/v1/proposals/{id}` | status, run status, explanation, files with Footing's diff and reason, files left out, still to do, validation problems, PR | viewer | 3 |
 | `GET /api/v1/proposals/{id}/patch` | the validated change as a unified diff, for the local path | viewer | 3 |
@@ -94,6 +99,13 @@ namespace and team rollups; includes each team's goal and repos at it), `/api/v1
 app role or allow list names); `/api/v1/admin/*` answers `403` without the admin role. A `500` is
 `{ title: "Internal error", detail: "request id <id>", requestId }` with the header `x-request-id`; the error itself
 is only in the server log.
+
+Manual ownership is implemented in the same API: `/api/v1/repos` and `/api/v1/repos/{id}` include active claims;
+`GET /api/v1/repos/{id}/ownership` returns the ownership source, declared owners, claim history, available actions,
+caller handle and claim-and-draft availability. Contributors can claim or claim-and-draft without team opt-in when
+CODEOWNERS has no default owner. Claimants (and members of claiming teams) can release; admins can release or
+reassign. Each transition writes an audit event. Team claims are included in team counts; person claims are excluded
+from the inventory's no-team filter and count.
 
 Suggestions (2026-12-09, build plan F3.2): `GET /api/v1/repos/{id}/suggestions` and `GET /api/v1/suggestions`
 return `{ items: SuggestionDto[] }`; `state` is a comma-separated list or `all` (default: all but `done` and
