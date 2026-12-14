@@ -19,10 +19,7 @@ export const SuggestionState = z.enum([
   "resolved",
 ]);
 export type SuggestionState = z.infer<typeof SuggestionState>;
-export const SUGGESTION_STATES = SuggestionState.options;
 
-/** Set aside by a person: shown apart with the reason, never back on their own. */
-export const SET_ASIDE_STATES: readonly SuggestionState[] = ["snoozed", "wont_adopt", "declined"];
 /** Finished: the topic's checks pass (resolved) or our PR merged (done). A new failure opens them again. */
 export const CLOSED_STATES: readonly SuggestionState[] = ["done", "resolved"];
 
