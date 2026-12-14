@@ -21,12 +21,13 @@ import {
   type WorkspaceRunner,
 } from "@footing/agent-run-local";
 import { loadConfig } from "@footing/config";
+import type { LocalGit } from "@footing/connector-local";
 import type { CheckResult } from "@footing/domain";
 import type { Clock, Logger } from "@footing/ports";
 import { systemClock } from "@footing/ports";
 import { assessPath } from "../assess-local.ts";
 import { reportDetail } from "../report.ts";
-import { consoleLogger, createRuntime, packSources, type Runtime } from "../runtime.ts";
+import { consoleLogger, createRuntime, onceGit, packSources, type Runtime } from "../runtime.ts";
 import { loadLocalAgent, type PackSource } from "./assets.ts";
 import { COPILOT_INSTALL_HINT, copilotVersion, findCopilot } from "./copilot.ts";
 import { footingHome, selfCommand } from "./home.ts";
@@ -41,7 +42,7 @@ import {
   headTree,
   normalizePath,
 } from "./proposal.ts";
-import { type LocalRepo, localRepo } from "./repo.ts";
+import { type LocalRepo, localGitOf, localRepo } from "./repo.ts";
 import { worktreeRunner } from "./worktree.ts";
 
 // `footing judge`, `footing propose`, `footing doctor`, `footing login`: the judge and the author on the developer's
@@ -143,6 +144,8 @@ interface Setup {
   log: Logger;
   out: (line: string) => void;
   repo: LocalRepo;
+  /** git as the local connector asks it, with the answers `localRepo` got: the assessment starts no git process. */
+  localGit: LocalGit;
   packs: PackSource[];
   dbPath?: string;
 }
@@ -156,7 +159,8 @@ async function setup(path: string, flags: LocalFlags, o: LocalOverrides): Promis
   const loaded = loadConfig({ path: flags.config });
   // No config file: the store is Footing's own (~/.footing), never a folder in the developer's repository.
   const dbPath = flags.db ?? (loaded.file ? undefined : join(home, "footing.db"));
-  const repo = await localRepo(run, path);
+  const localGit = onceGit(localGitOf(run));
+  const repo = await localRepo(run, path, localGit);
   return {
     runner,
     env,
@@ -166,6 +170,7 @@ async function setup(path: string, flags: LocalFlags, o: LocalOverrides): Promis
     log: o.log ?? consoleLogger(Boolean(flags.verbose)),
     out: o.out ?? ((line) => process.stdout.write(`${line}\n`)),
     repo,
+    localGit,
     packs: packSources({ loaded }),
     ...(dbPath ? { dbPath } : {}),
   };
@@ -273,6 +278,7 @@ export async function judgeCmd(path: string, flags: LocalFlags, o: LocalOverride
       clock: s.clock,
       log: s.log,
       out: s.out,
+      localGit: s.localGit,
     },
   });
   const progress = runProgress(o.stderr ?? process.stderr);
@@ -432,11 +438,8 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     s.out(`unknown practice "${topic}": one of ${knownTopics(s.packs).join(", ")}`);
     return 2;
   }
-  let allowed: string[];
-  let atHead: Awaited<ReturnType<typeof headTree>>;
   try {
-    atHead = await headTree(s.run, s.repo.root, s.repo.head);
-    allowed = allowedPaths(topicDef, atHead);
+    allowedPaths(topicDef, new Map()); // a topic with no proposalPaths: refused before any git process
   } catch (err) {
     s.out(`no proposal: ${err instanceof Error ? err.message : String(err)}`);
     return 2;
@@ -452,12 +455,17 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     return 2;
   }
   if (flags.pr && !flags.push) flags.push = true;
-  // The deterministic assessment first (no judge run): the input carries the topic's checks as they stand.
+  // HEAD's tree, while the deterministic assessment runs (no judge run): the input carries the topic's checks as
+  // they stand.
+  const tree = headTree(s.run, s.repo.root, s.repo.head).then(
+    (entries) => ({ entries }),
+    (error: unknown) => ({ error }),
+  );
   const rt = createRuntime({
     configPath: flags.config,
     ...(s.dbPath ? { dbPath: s.dbPath } : {}),
     verbose: flags.verbose,
-    overrides: { agentRunClient: null, clock: s.clock, log: s.log, out: () => {} },
+    overrides: { agentRunClient: null, clock: s.clock, log: s.log, out: () => {}, localGit: s.localGit },
   });
   let inputChecks: { checkId: string; status: string; message?: string }[] = [];
   let suggestions: string[] = [];
@@ -473,6 +481,16 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   } finally {
     rt.store.close();
   }
+  const head = await tree;
+  let allowed: string[];
+  try {
+    if ("error" in head) throw head.error;
+    allowed = allowedPaths(topicDef, head.entries);
+  } catch (err) {
+    s.out(`no proposal: ${err instanceof Error ? err.message : String(err)}`);
+    return 2;
+  }
+  const atHead = head.entries;
   const open = inputChecks.filter((c) => c.status !== "pass" && c.status !== "not_applicable");
   if (inputChecks.length > 0 && open.length === 0 && !flags.force) {
     s.out(
@@ -488,6 +506,9 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   const repoDir = join(work, "repo");
   await git(s.run, s.repo.root, ["worktree", "add", "-b", branch, repoDir, s.repo.head]);
   let keepBranch = false;
+  let removing: Promise<unknown> | undefined;
+  const removeWorktree = () =>
+    (removing ??= git(s.run, s.repo.root, ["worktree", "remove", "--force", repoDir]).catch(() => undefined));
   const outDir = flags.out ?? join(s.home, "runs", slug(s.repo), `${stamp(s.clock)}-propose-${topic}`);
   mkdirSync(outDir, { recursive: true });
   const readOnly = s.runner === "docker";
@@ -578,7 +599,6 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     const listed = new Set(proposal.files.map((f) => f.path));
     const keep = touched.filter((p) => listed.has(p) && allowedSet.has(p));
     const leftOut = touched.filter((p) => !keep.includes(p));
-    if (leftOut.length) await git(s.run, repoDir, ["reset", "-q", "--", ...leftOut]);
     for (const p of leftOut) {
       s.out(`left out: ${p} (${allowedSet.has(p) ? "changed, but not in the agent's files" : "not in proposalPaths"})`);
     }
@@ -588,7 +608,7 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       );
       return 1;
     }
-    const problems = await checkStaged(s, repoDir, keep, modes, atHead, topic, flags.notes ?? "");
+    const { problems, stat } = await checkStaged(s, repoDir, keep, modes, atHead, topic, flags.notes ?? "");
     if (problems.length) {
       for (const p of problems) s.out(`rejected: ${p}`);
       s.out("no commit: the proposal failed its checks");
@@ -604,11 +624,13 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       `Generated-by: footing-proposer (footing/author, ${input.rulePackId}, ${run.model ?? "github-copilot"})`,
     ].join("\n");
     writeFileSync(join(work, "COMMIT_MSG"), message);
-    await git(s.run, repoDir, ["commit", "-q", "-F", join(work, "COMMIT_MSG")]);
+    // Only the kept files (`--only`, git's default with paths): the left-out ones stay staged in the worktree.
+    await git(s.run, repoDir, ["commit", "-q", "-F", join(work, "COMMIT_MSG"), "--", ...keep]);
     keepBranch = true;
-    const [stat, formatted] = await Promise.all([
-      git(s.run, s.repo.root, ["diff", "--stat", `${s.repo.head}..${branch}`]),
+    // The patch and the worktree's removal at once: the patch is made from the branch, not the worktree.
+    const [formatted] = await Promise.all([
       patchFile ? s.run(["git", "format-patch", "-1", "--stdout", branch], { cwd: s.repo.root }) : undefined,
+      removeWorktree(),
     ]);
     writeFileSync(join(outDir, "proposal.json"), JSON.stringify(proposal, null, 2));
     writeFileSync(join(outDir, "proposal.md"), proposalMarkdown(proposal, stat));
@@ -640,9 +662,15 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   } finally {
     release();
     await local?.cancelAll();
-    await git(s.run, s.repo.root, ["worktree", "remove", "--force", repoDir]).catch(() => undefined);
+    // The worktree and, with no commit, its branch, at once: `update-ref -d` (unlike `branch -D`) does not wait for
+    // the worktree that has the branch checked out to be gone.
+    await Promise.all([
+      removeWorktree(),
+      keepBranch
+        ? undefined
+        : git(s.run, s.repo.root, ["update-ref", "-d", `refs/heads/${branch}`]).catch(() => undefined),
+    ]);
     rmSync(work, { recursive: true, force: true });
-    if (!keepBranch) await git(s.run, s.repo.root, ["branch", "-D", branch]).catch(() => undefined);
   }
 }
 
@@ -666,7 +694,8 @@ export async function stagedModes(run: Exec, repoDir: string): Promise<Map<strin
 /**
  * The checks of the staged proposal before its commit: regular files only (no link, no deletion), text that is
  * bounded UTF-8 with a final new line, CODEOWNERS owners from `--notes` or HEAD, and the diff applies to HEAD
- * (`git apply --check` against an index of HEAD).
+ * (`git apply --check` against an index of HEAD). With no problem, also the change's `git diff --stat` (the
+ * commit's, made at the same time as the check's diff).
  */
 async function checkStaged(
   s: Setup,
@@ -676,7 +705,7 @@ async function checkStaged(
   atHead: Map<string, unknown>,
   topic: string,
   notes: string,
-): Promise<string[]> {
+): Promise<{ problems: string[]; stat: string }> {
   const problems: string[] = [];
   for (const p of paths) {
     const mode = modes.get(p);
@@ -698,26 +727,27 @@ async function checkStaged(
       if (owners) problems.push(owners);
     }
   }
-  if (problems.length) return problems;
+  if (problems.length) return { problems, stat: "" };
   const scratch = mkdtempSync(join(s.home, "work", "check-"));
   try {
-    // The diff and the index of HEAD at once: neither writes the worktree's index.
+    // The diff, its stat and the index of HEAD at once: none writes the worktree's index.
     const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
-    const [diff, read] = await Promise.all([
+    const [diff, stat, read] = await Promise.all([
       s.run(["git", "diff", "--cached", "--binary", "--no-renames", s.repo.head, "--", ...paths], { cwd: repoDir }),
+      s.run(["git", "diff", "--cached", "--stat", "--no-renames", s.repo.head, "--", ...paths], { cwd: repoDir }),
       s.run(["git", "read-tree", s.repo.head], { cwd: repoDir, env }),
     ]);
-    if (diff.code !== 0) return [`git diff: ${diff.stderr.trim()}`];
+    if (diff.code !== 0) return { problems: [`git diff: ${diff.stderr.trim()}`], stat: "" };
     const patch = join(scratch, "proposal.patch");
     writeFileSync(patch, diff.stdout);
     const apply =
       read.code === 0 ? await s.run(["git", "apply", "--check", "--cached", patch], { cwd: repoDir, env }) : read;
     if (apply.code !== 0)
       problems.push(`the diff does not apply to ${s.repo.head.slice(0, 7)}: ${apply.stderr.trim()}`);
+    return { problems, stat: stat.code === 0 ? stat.stdout.trim() : "" };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  return problems;
 }
 
 async function openPr(s: Setup, p: Proposal, outDir: string): Promise<number> {

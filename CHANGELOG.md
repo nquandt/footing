@@ -31,6 +31,16 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
   processes (was 21), the author's propose test 22 (was 37). On a busy Windows computer a git process costs 100 ms to
   1.5 s, so the tests of these commands passed their 5 s. The tests make their git history before they start and set
   `maintenance.auto false`.
+- Tests: no test starts a git process, so a busy computer cannot push one past its 5 s. The refusals and paths of
+  `footing judge` and `footing propose` run over a fake git (`apps/cli/test/fake-git.ts`, behind the `exec` seam;
+  two new cases: a diff that does not apply, a change with no kept file); three commands run real git end to end when
+  the file loads, each in its own copy of one repository, and their tests check what they left. The judge-in-assess
+  tests and `test/e2e.test.ts` use the local connector's new `localGit` seam; each test has its own checkout. In the
+  CLI: the local connector asks git through `localGit`, and `judge`/`propose` hand it the answers `localRepo` already
+  has (the assessment starts no git process); propose commits the kept files with `git commit -- <paths>` (no
+  `git reset`), takes the stat from the checked diff, and removes the worktree and the unused branch at once
+  (`update-ref -d`). The author's real propose run and its checks start 19 git processes (was 24), the real
+  judge run 8 (was 12).
 
 ## 0.7.1
 

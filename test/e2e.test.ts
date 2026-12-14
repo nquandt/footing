@@ -10,7 +10,8 @@ import { createApp } from "@footing/server";
 import { openSqliteStore } from "@footing/store-sqlite";
 
 // End to end on a laptop, no tokens, no network: the local connector over fixture checkouts →
-// `footing discover` / `assess` / `report` → the server's /api/v1/repos on the same SQLite file.
+// `footing discover` / `assess` / `report` → the server's /api/v1/repos on the same SQLite file. The fixtures are
+// folders, not git work trees: the connector's git answers so (no process; the connector's own tests run real git).
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/repos", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "footing-e2e-"));
@@ -33,6 +34,7 @@ async function cli(...args: string[]): Promise<{ code: number; out: string }> {
     clock: fixedClock("2026-12-08T10:00:00.000Z"),
     http: { fetch: () => Promise.reject(new Error("no network in tests")) },
     log: { debug() {}, info() {}, warn() {}, error() {} },
+    localGit: async () => ({ out: null, notRepo: true }),
   });
   return { code, out: lines.join("\n") };
 }
