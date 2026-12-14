@@ -93,7 +93,6 @@ export interface LocalFlags {
   live?: boolean;
   verbose?: boolean;
   patch?: string;
-  "no-branch"?: boolean;
   host?: string;
 }
 

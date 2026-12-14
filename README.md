@@ -4,9 +4,11 @@ A self-hosted **repo health platform** for an engineering organization: see ever
 assess how healthy and agent-ready it is against a versioned rule set, and help teams improve, one reviewed
 pull request at a time.
 
-> Status: **early, proof of concept** (0.3). Discover and assess repos from GitHub, Azure DevOps or a local
-> checkout, on a laptop or deployed to Azure Container Apps; the judged checks run as Agent Plane runs. See the
-> results in a terminal table or the web app. In a deployment, people get access through the sign-in app's app
+> Status: **early** (the version and its changes are in the [changelog](CHANGELOG.md)). Discover and assess repos
+> from GitHub, Azure DevOps or a local checkout, on a laptop or deployed to Azure Container Apps; the judged checks run
+> as Agent Plane runs. See the results in a terminal table or the web app. In a deployment, an engineer drafts a
+> practice's change (a Draft: an Agent Plane run for the engineer) and opens it as a draft pull request; on a computer,
+> `footing judge` and `footing propose` do the same for one checkout. In a deployment, people get access through the sign-in app's app
 > roles or the config's allow lists ([who can use Footing](docs/deploy.md#who-can-use-footing)). Next steps are in the [roadmap](docs/roadmap.md).
 
 ## Three jobs
@@ -20,10 +22,10 @@ pull request at a time.
 
 ## Shape
 
-- Bun + TypeScript monorepo: server (Hono), stateless runner, React web SPA, CLI.
+- Bun + TypeScript monorepo: server (Hono; it also runs discover and assess on a schedule), React web SPA, CLI.
 - SQLite as the store (single writer, Litestream to Azure Blob).
-- Connectors behind an SPI: GitHub and Azure DevOps first, any number of orgs; deploy systems via one
-  standard event.
+- Connectors behind an SPI: GitHub, Azure DevOps and a local checkout, any number of orgs. Deploy systems through
+  one standard event are planned, not built.
 - Rules, levels, thresholds and teaching content are **data** in versioned rule packs.
 - Agent work (the judge and drafts) as runs on Agent Plane through an async Agent Run API, on Sand and GitHub
   Copilot inference. Footing makes no direct model call.
@@ -71,9 +73,10 @@ bun run footing report           # print the table (--json for JSON)
 bun run server                   # http://127.0.0.1:8080: the web app, /healthz, /v1/version, /api/v1/*
 ```
 
-The web app has five lenses: **Health** (levels, trend, checks, namespaces), **Inventory** (every repo,
-facets, CSV), **Improve** (opportunities by practice, with the topic text), **Migration** (Azure DevOps repos)
-and **Admin** (connections, collect jobs, API and git usage, rule packs). Each repo has a page with its
+The web app has these lenses: **Home** (your repos and your team's goal), **Organization** (levels, trend, checks,
+namespaces; each team has a page), **Repos** (every repo, facets, CSV), **Improve** (opportunities by practice, with the topic text,
+and Drafts), **Migration** (Azure DevOps repos), **Guide** (how Footing measures repos), **CLI** (install the CLI) and,
+for admins, **Admin** (connections, collect jobs, API and git usage, rule packs). Each repo has a page with its
 checks, evidence, facts, level history and collect jobs. Run `assess` again after changes to build history.
 
 To look around without your own data, build a demo database (fictional repos, six weekly runs) and serve it:
@@ -179,7 +182,7 @@ only owners from `--notes` or the existing file). No change, a failed check, or 
 branch. The proposal is saved as `proposal.md` next to the run.
 Run `footing judge` first to give the author the judge's suggestions.
 
-Options: `--runner worktree|docker`, `--model <id>` (a Copilot model), `--copilot <path>` (or `$FOOTING_COPILOT`), `--shell` (let the agent run
+Options: `--force` (propose even when every check of the practice passes), `--runner worktree|docker`, `--model <id>` (a Copilot model), `--copilot <path>` (or `$FOOTING_COPILOT`), `--shell` (let the agent run
 any shell command; default: read and write files only), `--keep` (keep the run folder and the Copilot transcript),
 `--agents <dir>` (agent definitions from a checkout of the agents repository). Footing's folder is `~/.footing`
 (`$FOOTING_HOME`).
