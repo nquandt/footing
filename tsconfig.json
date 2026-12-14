@@ -25,6 +25,7 @@
     "packages/**/testing/**/*",
     "test/**/*",
     "scripts/deploy*.ts",
+    "scripts/lint-deps*.ts",
     "scripts/embed-cli-assets.ts"
   ],
   "exclude": ["node_modules", "**/node_modules"]

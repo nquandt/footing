@@ -12,7 +12,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome check . && bun run lint:deps",
-    "lint:deps": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "lint:deps": "depcruise apps packages --config .dependency-cruiser.cjs --output-type json | bun scripts/lint-deps.ts",
     "format": "biome check --write .",
     "test": "bun test",
     "check": "bun run typecheck && bun run lint && bun test",
@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@swc/core": "^1.16.30",
     "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
