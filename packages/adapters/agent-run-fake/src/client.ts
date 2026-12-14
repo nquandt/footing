@@ -14,6 +14,7 @@ import {
   type ParsedAgentRunRequest,
   parseRunRequest,
   type RunAnswer,
+  type RunErrorCode,
   type RunPersona,
   type RunStatus,
   type Usage,
@@ -66,7 +67,10 @@ export interface FakeOutcome {
   sets?: FakeSet[];
   text?: string;
   usage?: Usage;
-  error?: { code: "no_output" | "output_invalid" | "provider_error" | "internal"; message: string };
+  error?: {
+    code: Exclude<RunErrorCode, "timeout" | "cancelled">;
+    message: string;
+  };
   /** A lost session: `resuming` from `atMs` (after the start) for `forMs`, then running again. */
   resume?: { atMs: number; forMs: number };
 }

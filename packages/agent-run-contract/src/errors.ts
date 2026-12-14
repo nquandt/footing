@@ -22,6 +22,10 @@ export const ERROR_CODES = {
   provider_error: { status: 502, retryable: true },
   timeout: { status: 504, retryable: true },
   cancelled: { status: 409, retryable: false },
+  // Run errors of a run for a person (Agent Plane 0.10.0, R-7): Sand refused the person's context.
+  grant_required: { status: 403, retryable: true },
+  login_required: { status: 409, retryable: true },
+  policy_required: { status: 400, retryable: false },
 } as const satisfies Record<string, { status: number; retryable: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
@@ -32,7 +36,11 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === "string" && value in ERROR_CODES;
 }
 
-/** Codes a run can end with (`run.error.code`); the rest are request errors (problem+json on the call). */
+/**
+ * Codes a run can end with (`run.error.code`); the rest are request errors (problem+json on the call). A run for a
+ * person (`identity.mode: on-behalf-of`) can also end with Sand's refusal: `grant_required`, `login_required`,
+ * `policy_required` or `forbidden` (agentplane `docs/runs.md`, "A run for a person").
+ */
 export const RUN_ERROR_CODES = [
   "no_output",
   "output_invalid",
@@ -40,6 +48,10 @@ export const RUN_ERROR_CODES = [
   "timeout",
   "cancelled",
   "internal",
+  "grant_required",
+  "login_required",
+  "policy_required",
+  "forbidden",
 ] as const satisfies readonly ErrorCode[];
 export type RunErrorCode = (typeof RUN_ERROR_CODES)[number];
 
