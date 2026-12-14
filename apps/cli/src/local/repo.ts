@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type Exec, git } from "./proc.ts";
+import type { Exec } from "./proc.ts";
 
 // A local checkout as the local commands see it: no Footing catalog, no connection config. Its identity comes from
 // the path and the git remote only.
@@ -43,17 +43,30 @@ export function httpsUrl(remote: string): string {
   return remote.replace(/^(https?:\/\/)[^@/]+@/, "$1");
 }
 
+/**
+ * The checkout at `path`. Three git processes at once (one git process costs 100 ms or more on a busy Windows
+ * computer). `status` takes no optional lock: a judge's worktree in the same repository never waits for it.
+ */
 export async function localRepo(run: Exec, path: string): Promise<LocalRepo> {
   const abs = resolve(path);
-  const root = await git(run, abs, ["rev-parse", "--show-toplevel"]).catch(() => {
+  const [top, status, origin] = await Promise.all([
+    run(["git", "rev-parse", "--show-toplevel"], { cwd: abs }),
+    run(["git", "--no-optional-locks", "status", "--porcelain=v2", "--branch"], { cwd: abs }),
+    run(["git", "remote", "get-url", "origin"], { cwd: abs }),
+  ]);
+  if (top.code !== 0) {
     throw new Error(`${abs} is not in a git repository (judge and propose need a commit to work from)`);
-  });
-  const head = await git(run, root, ["rev-parse", "HEAD"]).catch(() => {
-    throw new Error(`${root} has no commit yet`);
-  });
-  const branch = (await git(run, root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")) || null;
-  const remote = (await git(run, root, ["remote", "get-url", "origin"]).catch(() => "")) || null;
-  const dirty = (await git(run, root, ["status", "--porcelain"])).length > 0;
+  }
+  const root = top.stdout.trim();
+  if (status.code !== 0) throw new Error(`git status: ${status.stderr.trim().split("\n").slice(-1)[0] ?? ""}`);
+  const lines = status.stdout.split("\n").filter(Boolean);
+  const header = (key: string) => lines.find((l) => l.startsWith(`# branch.${key} `))?.slice(`# branch.${key} `.length);
+  const head = header("oid");
+  if (!head || head === "(initial)") throw new Error(`${root} has no commit yet`);
+  const name = header("head");
+  const branch = name && name !== "(detached)" ? name : null;
+  const remote = (origin.code === 0 && origin.stdout.trim()) || null;
+  const dirty = lines.some((l) => !l.startsWith("#"));
   const url = remote && !/^(file:|\/|[A-Za-z]:)/.test(remote) ? httpsUrl(remote) : pathToFileURL(root).href;
   return { root, head, branch, url, remote, dirty };
 }
