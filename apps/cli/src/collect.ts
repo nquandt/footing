@@ -46,13 +46,7 @@ export const GIT_COLLECTOR_VERSION = "0.1.0";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type CollectReason =
-  | "forced"
-  | "new"
-  | "missing_facts"
-  | "refresh"
-  | "pushed"
-  | "head_changed"
-  | "no_change_signal";
+  "forced" | "new" | "missing_facts" | "refresh" | "pushed" | "head_changed" | "no_change_signal";
 
 export interface ChangeInput {
   repoKey: string;
@@ -77,9 +71,7 @@ export interface ChangeInput {
 }
 
 export type ChangeDecision =
-  | { action: "collect"; reason: CollectReason }
-  | { action: "check_head" }
-  | { action: "skip"; reason: "unchanged" };
+  { action: "collect"; reason: CollectReason } | { action: "check_head" } | { action: "skip"; reason: "unchanged" };
 
 /**
  * A stable phase in [0, period) for a repo, so weekly refreshes spread over the week by repo instead of

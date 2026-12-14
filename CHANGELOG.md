@@ -5,6 +5,9 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Updates: Bun 1.4.5 (CI, deploy, image `oven/bun:1.4.5`), hono 4.13.26, @tanstack/react-router 1.171.0, Biome 2.6.11
+  (its new formatting of union types in three files). Held: TypeScript 7 and hono 5 (major versions), Litestream 0.5
+  (the replica's auth changes; deploy guide, "Not yet").
 - Dependabot (`.github/dependabot.yml`): Bun packages weekly, the Dockerfile's images and the GitHub Actions monthly,
   as the platform proposes for each product.
 - Dead code removed: `RUNNERS` (the CLI's runner list; `runnerName` checks the names itself), `SUGGESTION_STATES`,

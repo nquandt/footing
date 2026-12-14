@@ -4,12 +4,12 @@
 #          -v <config dir>:/etc/footing -e FOOTING_CONFIG=/etc/footing/footing.config.yaml footing
 FROM litestream/litestream:0.3.13 AS litestream
 
-FROM oven/bun:1.4.4 AS build
+FROM oven/bun:1.4.5 AS build
 WORKDIR /app
 COPY . .
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.4.4
+FROM oven/bun:1.4.5
 # git: assess collects repo content from a shallow clone (ADR-0019).
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
