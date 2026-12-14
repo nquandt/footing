@@ -97,7 +97,7 @@ async function deleteAzurePrefix(options: AzureReplicaOptions): Promise<void> {
   const container = service.getContainerClient(options.container);
   if (!(await container.exists())) return;
   for await (const blob of container.listBlobsFlat({ prefix: `${options.path}/` })) {
-    await container.deleteBlobIfExists(blob.name);
+    await container.getBlobClient(blob.name).deleteIfExists();
   }
 }
 

@@ -99,7 +99,63 @@ async function waitForLegacyGeneration(path: string): Promise<void> {
   throw new Error(`Litestream 0.3 did not write a generation under ${path}`);
 }
 
-test.skipIf(!enabled)("server handoff restores rows and imports a Litestream 0.3 replica", async () => {
+function connection(id: string) {
+  return {
+    id,
+    kind: "github" as const,
+    displayName: `GitHub ${id}`,
+    host: "github.com",
+    scope: "handoff-test",
+    config: {},
+    credentialRef: null,
+    role: "reader" as const,
+    enabled: true,
+  };
+}
+
+test.skipIf(!enabled)("the server handoff restores rows after a handover", async () => {
+  const root = mkdtempSync(join(tmpdir(), "footing-handoff-"));
+  folders.push(root);
+  const opened: Awaited<ReturnType<typeof openServerDatabase>>[] = [];
+  const open = async (path: string) => {
+    const database = await openServerDatabase(path, process.env, () => {});
+    opened.push(database);
+    return database;
+  };
+  const close = async (database: (typeof opened)[number]) => {
+    await database.close();
+    opened.splice(opened.indexOf(database), 1);
+  };
+  const replicaPath = `${prefix}/handover-${randomUUID()}`;
+  const restoreEnvironment = setReplicaEnvironment(replicaPath);
+  try {
+    const first = await open(join(root, "first", "footing.db"));
+    const firstHandoff = requireHandoff(first.handoff);
+    await waitForWriter(firstHandoff);
+    const rowId = randomUUID();
+    await first.store.tx((unit) => unit.connections.upsert(connection(rowId)));
+
+    const second = await open(join(root, "second", "footing.db"));
+    const secondHandoff = requireHandoff(second.handoff);
+    await close(first);
+    await waitForWriter(secondHandoff);
+    expect(
+      secondHandoff
+        .read()
+        .query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?")
+        .get(rowId),
+    ).toEqual({ id: rowId });
+    await close(second);
+  } finally {
+    try {
+      for (const database of opened.reverse()) await database.close();
+    } finally {
+      restoreEnvironment();
+    }
+  }
+});
+
+test.skipIf(!enabled)("the server imports a Litestream 0.3 replica", async () => {
   const root = mkdtempSync(join(tmpdir(), "footing-litestream-"));
   folders.push(root);
   const opened: Awaited<ReturnType<typeof openServerDatabase>>[] = [];
@@ -112,87 +168,51 @@ test.skipIf(!enabled)("server handoff restores rows and imports a Litestream 0.3
     await database.close();
     opened.splice(opened.indexOf(database), 1);
   };
-  const connection = (id: string) => ({
-    id,
-    kind: "github" as const,
-    displayName: `GitHub ${id}`,
-    host: "github.com",
-    scope: "handoff-test",
-    config: {},
-    credentialRef: null,
-    role: "reader" as const,
-    enabled: true,
-  });
-
+  const importRoot = `${prefix}/legacy-import-${randomUUID()}`;
+  const newPath = `${importRoot}/v5`;
+  const oldPath = `${importRoot}/v3`;
+  const restoreEnvironment = setReplicaEnvironment(newPath, oldPath);
   try {
-    const restartPath = `${prefix}/restart-${randomUUID()}`;
-    const restoreRestartEnvironment = setReplicaEnvironment(restartPath);
-    try {
-      const first = await open(join(root, "first", "footing.db"));
-      const firstHandoff = requireHandoff(first.handoff);
-      await waitForWriter(firstHandoff);
-      const restartedId = randomUUID();
-      await first.store.tx((unit) => unit.connections.upsert(connection(restartedId)));
+    const legacyFile = join(root, "legacy", "footing.db");
+    mkdirSync(join(root, "legacy"), { recursive: true });
+    const legacyStore = openSqliteStore(legacyFile);
+    const rowId = randomUUID();
+    await legacyStore.tx((unit) => unit.connections.upsert(connection(rowId)));
+    legacyStore.close();
 
-      const second = await open(join(root, "second", "footing.db"));
-      const secondHandoff = requireHandoff(second.handoff);
-      await close(first);
-      await waitForWriter(secondHandoff);
-      expect(
-        secondHandoff
-          .read()
-          .query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?")
-          .get(restartedId),
-      ).toEqual({ id: restartedId });
-      await close(second);
+    const legacyOptions = replicaOptions(oldPath);
+    const legacyWriter = Bun.spawn([legacyBinary, "replicate", legacyFile, replicaUrl(legacyOptions)], {
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    let exitCode: number | undefined;
+    const exited = legacyWriter.exited.then((code) => {
+      exitCode = code;
+      return code;
+    });
+    try {
+      await waitForLegacyGeneration(oldPath);
     } finally {
-      restoreRestartEnvironment();
+      if (exitCode === undefined) legacyWriter.kill("SIGTERM");
+      await exited;
     }
 
-    const importRoot = `${prefix}/legacy-import-${randomUUID()}`;
-    const newPath = `${importRoot}/v5`;
-    const oldPath = `${importRoot}/v3`;
-    const restoreLegacyEnvironment = setReplicaEnvironment(newPath, oldPath);
-    try {
-      const legacyFile = join(root, "legacy", "footing.db");
-      mkdirSync(join(root, "legacy"), { recursive: true });
-      const legacyStore = openSqliteStore(legacyFile);
-      const importedId = randomUUID();
-      await legacyStore.tx((unit) => unit.connections.upsert(connection(importedId)));
-      legacyStore.close();
-
-      const legacyOptions = replicaOptions(oldPath);
-      const legacyWriter = Bun.spawn([legacyBinary, "replicate", legacyFile, replicaUrl(legacyOptions)], {
-        stdout: "inherit",
-        stderr: "inherit",
-      });
-      let exitCode: number | undefined;
-      const exited = legacyWriter.exited.then((code) => {
-        exitCode = code;
-        return code;
-      });
-      try {
-        await waitForLegacyGeneration(oldPath);
-      } finally {
-        if (exitCode === undefined) legacyWriter.kill("SIGTERM");
-        await exited;
-      }
-
-      const imported = await open(join(root, "imported", "footing.db"));
-      const importedHandoff = requireHandoff(imported.handoff);
-      await waitForWriter(importedHandoff);
-      expect(
-        importedHandoff
-          .read()
-          .query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?")
-          .get(importedId),
-      ).toEqual({ id: importedId });
-      await close(imported);
-      expect(await new LitestreamReplica(replicaOptions(newPath)).exists()).toBe(true);
-    } finally {
-      restoreLegacyEnvironment();
-    }
+    const imported = await open(join(root, "imported", "footing.db"));
+    const importedHandoff = requireHandoff(imported.handoff);
+    await waitForWriter(importedHandoff);
+    expect(
+      importedHandoff
+        .read()
+        .query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?")
+        .get(rowId),
+    ).toEqual({ id: rowId });
+    await close(imported);
+    expect(await new LitestreamReplica(replicaOptions(newPath)).exists()).toBe(true);
   } finally {
-    for (const database of opened.reverse()) await database.close();
+    try {
+      for (const database of opened.reverse()) await database.close();
+    } finally {
+      restoreEnvironment();
+    }
   }
 });
