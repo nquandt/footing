@@ -187,6 +187,22 @@ any shell command; default: read and write files only), `--keep` (keep the run f
 `--agents <dir>` (agent definitions from a checkout of the agents repository). Footing's folder is `~/.footing`
 (`$FOOTING_HOME`).
 
+## Compatibility
+
+`GET /v1/version` (no sign-in) gives the deployed version, the API version of Footing (`/api/v1`) and what this
+version needs from the other products: `{ "version": "0.7.1", "api": 1, "requires": { "agentplane": { "version":
+">=0.10.0", "api": 1 } } }` (`apps/server/src/version.ts`). `requires` is empty when the config has no agent host
+(`agent.client.kind: none`).
+
+| Product | Lowest version | API version | What Footing uses |
+| --- | --- | --- | --- |
+| Agent Plane | 0.8.0; 0.10.0 for a Draft as the engineer (`agent.propose.owner: on-behalf-of`, the default) | 1 | Typed runs: `POST /v1/runs`, `GET /v1/runs/{id}`, cancel, `GET /v1/agents`, and run webhooks to `/hooks/agent-runs`. The agent `footing` of the agents registry with the personas `reader` (the judge), `author` (a Draft) and `publish` (the draft pull request); for a run for a person, `author` and `publish` need their `repositories` list ([docs/agents/footing](docs/agents/footing/footing.yaml)). Only when `agent.client.kind` is `http`. |
+| Sand | none: Footing calls no Sand API | - | Through Agent Plane only. A Draft as the engineer needs a Sand with runs for a person (R-7, 0.33.0), Footing as a service with the mode `app` in Sand, and each engineer's grant of Footing in Sand. |
+| Switchboard | none: Footing calls no Switchboard API | - | |
+| Orchestra | none: Footing calls no Orchestra API | - | |
+
+`footing judge` and `footing propose` on a computer need no other product: they use the GitHub Copilot CLI.
+
 ## Docs
 
 | | |

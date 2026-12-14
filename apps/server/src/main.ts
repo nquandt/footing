@@ -74,7 +74,7 @@ const easyAuth = {
   allowAnyTenantUser: config.identity.allowAnyTenantUser,
 };
 if (config.identity.kind === "easyauth") for (const w of easyAuthWarnings(easyAuth)) console.warn(`warning: ${w}`);
-const info = versionInfo(footingVersion(), config.agent.client);
+const info = versionInfo(footingVersion(), config.agent.client, config.agent.propose.owner);
 // The CLI release (docs/deploy.md#the-cli-release): the Blob container the release uploads to, read with footing-id
 // (Storage Blob Data Reader), or a folder locally (FOOTING_CLI_DIR). Neither: the page says there is no release.
 const cliStore = cliStoreFromEnv(process.env, (account, container) =>

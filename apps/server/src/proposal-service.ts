@@ -159,8 +159,12 @@ const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUT
 
 const friendly: Record<string, string> = {
   unsupported_feature:
-    "The agent host can't run a draft as you yet (Agent Plane runs on behalf of a person: platform R-7). Use Download patch or run it locally.",
+    "The agent host can't run a draft as you: a run for a person (platform R-7) needs Agent Plane 0.10.0 or later. Ask your Footing admin, or run it locally (footing propose).",
+  grant_required:
+    "Give Footing access to your Sand (Sand: Settings → Services, or sand services grant <Footing's app ID>), then start the Draft again.",
   login_required: "Sign in to Sand for GitHub Copilot and GitHub (sand login github-copilot, sand login github).",
+  policy_required:
+    "The agent's persona has no repository list (repositories in the agent registry): ask your Footing admin.",
   unauthorized: "The agent host refused Footing's call: check Footing's access to Agent Plane.",
   forbidden: "You or Footing may not run this agent: check the agent's invoke list and your grant.",
   timeout: "The run took longer than its limit.",

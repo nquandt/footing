@@ -12,11 +12,14 @@ describe("version", () => {
     expect(footingVersion({ FOOTING_VERSION: "" })).toBe(rootPackage.version);
   });
 
-  test("requires names Agent Plane only with an http agent client", () => {
+  test("requires names Agent Plane only with an http agent client; a Draft as the engineer needs 0.10.0", () => {
     expect(versionInfo("0.4.0", { kind: "http" })).toEqual({
       version: "0.4.0",
       api: 1,
-      requires: { agentplane: { version: ">=0.8.0", api: 1 } },
+      requires: { agentplane: { version: ">=0.10.0", api: 1 } },
+    });
+    expect(versionInfo("0.4.0", { kind: "http" }, "service").requires).toEqual({
+      agentplane: { version: ">=0.8.0", api: 1 },
     });
     expect(versionInfo("0.4.0", { kind: "none" })).toEqual({ version: "0.4.0", api: 1, requires: {} });
   });

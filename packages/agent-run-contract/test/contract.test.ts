@@ -338,9 +338,17 @@ test("error codes: Agent Plane's request codes and the run codes", () => {
     "timeout",
     "cancelled",
     "internal",
+    "grant_required",
+    "login_required",
+    "policy_required",
+    "forbidden",
   ]);
   expect(ERROR_CODES.invalid_input).toEqual({ status: 400, retryable: false });
-  expect("login_required" in ERROR_CODES).toBe(false);
+  // A run for a person (Agent Plane 0.10.0): retryable as agentplane docs/runs.md says.
+  expect(ERROR_CODES.grant_required.retryable).toBe(true);
+  expect(ERROR_CODES.login_required.retryable).toBe(true);
+  expect(ERROR_CODES.policy_required.retryable).toBe(false);
+  expect(ERROR_CODES.forbidden.retryable).toBe(false);
   const e = new AgentRunError("invalid_input", "bad", 400, ["/numbers: expected array"]);
   expect(e.retryable).toBe(false);
   expect(isAgentRunError(e)).toBe(true);

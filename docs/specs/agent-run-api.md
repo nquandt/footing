@@ -137,7 +137,7 @@ false })`; Footing: `judge_stale` after `agent.judge.staleMarginSeconds`, defaul
 | `invalid_request` | 400 | Schema violation (with `errors`), unknown persona, `prompt`, a bad callback | no |
 | `invalid_input` | 400 | `input` missing or not matching the persona's input schema (with `errors`) | no |
 | `unknown_agent` | 400 | The agent is not offered | no |
-| `unsupported_feature` | 400 | `skills`, `output`, `workspace`, `connections`, `mcpServers`, an identity mode other than `service` | no |
+| `unsupported_feature` | 400 | `skills`, `output`, `workspace`, `connections`, `mcpServers`, an identity mode the host does not list (`identity.on-behalf-of`: Agent Plane 0.10.0) | no |
 | `model_not_allowed` | 400 | A model the persona does not allow | no |
 | `unauthorized` | 401 | No or bad token | no |
 | `forbidden` | 403 | The caller may not invoke this agent | no |
@@ -151,9 +151,13 @@ false })`; Footing: `judge_stale` after `agent.judge.staleMarginSeconds`, defaul
 | run: `provider_error` | | The model or Sand failed (after the resumes) | yes |
 | run: `timeout` | | `deadlineAt` reached (status `timed_out`) | yes |
 | run: `cancelled` | | Cancelled (status `cancelled`) | no |
+| run: `grant_required` | | A run for a person: the person has no grant of the calling service in Sand (also when revoked during the run) | yes |
+| run: `login_required` | | A run for a person: no model login, or no Git login for a host of the repositories, in Sand | yes |
+| run: `policy_required` | | A run for a person: the persona has no repository list (`repositories` in the registry) | no |
+| run: `forbidden` | | A run for a person: Sand does not admit the person or the calling service | no |
 
-The first contract's `connection_denied`, `login_required` and `workspace_setup_failed` are gone (no connections,
-service runs only; a clone failure is `provider_error`).
+The first contract's `connection_denied` and `workspace_setup_failed` are gone (no connections; a clone failure is
+`provider_error`). `login_required` came back as a run error of a run for a person (Agent Plane 0.10.0).
 
 ## Webhooks
 
