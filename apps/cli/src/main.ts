@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
+import type { Store } from "@footing/ports";
 import pkg from "../package.json" with { type: "json" };
 import { type AssessOptions, assessRepos } from "./assess.ts";
 import { assessPath, printOutcomes } from "./assess-local.ts";
@@ -162,6 +163,15 @@ export async function main(
   } finally {
     rt.store.close();
   }
+}
+
+/** Run one scheduled CLI step with the server-owned store instead of opening a second SQLite writer. */
+export async function runScheduledStep(
+  step: "discover" | "assess",
+  opts: { configPath?: string; store: Store },
+): Promise<number> {
+  const rt = createRuntime({ configPath: opts.configPath, store: opts.store });
+  return step === "discover" ? discoverCmd(rt) : assessCmd(rt, {});
 }
 
 async function discoverCmd(rt: Runtime, only?: string): Promise<number> {

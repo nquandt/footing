@@ -8,7 +8,7 @@ deployment keeps (best outside this repository). The image holds no deployment's
 | What | Where |
 | --- | --- |
 | Azure resources | [`infra/main.bicep`](../infra/main.bicep), driven by [`scripts/deploy.ts`](../scripts/deploy.ts) |
-| Image | [`Dockerfile`](../Dockerfile): Bun, `git`, Litestream. No config: the deploy mounts it |
+| Image | [`Dockerfile`](../Dockerfile): Bun, `git`, Litestream 0.5.18 and its VFS. No config: the deploy mounts it |
 | The deployment's values | a [profile](#the-profile) (JSON) and a [Footing config](#the-config) (YAML) |
 | Build and deploy by hand | `bun scripts/deploy.ts --profile <file> --build local`: Docker buildx builds the image here and pushes it to `ghcr.io/nquandt/footing` (after `docker login ghcr.io`), then the deploy runs. No CI needed |
 | The POC | [`deploy/poc/`](../deploy/poc): its profile and config, an example for others. Its workflow [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys a tag `v*` ([The POC](#the-poc)) |
@@ -126,6 +126,14 @@ Signed in with `az` as an owner of the subscription (or of the resource group), 
 The deploy builds no image in Azure. Without `--build local` the image must already be in GHCR, else the script stops
 before any change and says how to get it. The image is public, so the app pulls it with no credential. The app deploy
 needs Contributor of the group; the base deploy makes role assignments, so it needs Owner (or User Access Administrator).
+
+### Upgrade from the sidecar
+
+The first deploy removes the Litestream sidecar and restore init container. It keeps the old replica at `footing.db` and
+uses the new `footing-handoff` path. On the first start, the server restores the old copy into the new path if that path
+has no replica, then Litestream writes only to the new path. Keep the old path; the deploy does not delete it. The account
+key remains the credential, so no storage role change is needed. The old revision has no write gate or handover record;
+the handoff guarantee starts when the new server takes the lease.
 
 ## Identities
 
@@ -473,5 +481,3 @@ these settings Footing deploys and runs as before and does not show on the dashb
 ## Not yet
 
 - The agent host and runner jobs (ADR-0009's later phases).
-- Litestream with the managed identity: Litestream 0.3.13 reads Blob storage with the account key (the app's secret
-  `storage-key`), replica URL `abs://<account>@litestream/footing.db`. Litestream 0.5 can use the identity.

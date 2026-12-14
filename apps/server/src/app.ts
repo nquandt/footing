@@ -17,6 +17,7 @@ import {
 } from "@footing/api-contract";
 import type { TeamConfig } from "@footing/config";
 import type { RepoClaim } from "@footing/domain";
+import { UnavailableError } from "@footing/handoff";
 import type { CollectJobRecord, IdentityProvider, InventoryRow, Principal, Store } from "@footing/ports";
 import type { RulePack, Topic } from "@footing/rules";
 import { Hono } from "hono";
@@ -580,6 +581,18 @@ export function createApp(deps: AppDeps) {
   const requestId = deps.requestId ?? (() => crypto.randomUUID());
   app.onError((err, c) => {
     const id = requestId();
+    if (err instanceof UnavailableError) {
+      return new Response(
+        JSON.stringify({ type: "about:blank", title: "Service Unavailable", status: 503, detail: err.message }),
+        {
+          status: 503,
+          headers: {
+            "content-type": "application/problem+json",
+            "retry-after": String(err.retryAfterSeconds),
+          },
+        },
+      );
+    }
     logError("unhandled error", {
       requestId: id,
       method: c.req.method,

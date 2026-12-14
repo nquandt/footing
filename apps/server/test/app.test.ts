@@ -11,6 +11,7 @@ import type {
 } from "@footing/api-contract";
 import { TeamConfig } from "@footing/config";
 import { type Fact, newId } from "@footing/domain";
+import { UnavailableError } from "@footing/handoff";
 import { devIdentityProvider } from "@footing/identity-dev";
 import type { IdentityProvider, Store } from "@footing/ports";
 import { ENGINE_VERSION, evaluatePack, loadRulePackDir } from "@footing/rules";
@@ -119,6 +120,18 @@ describe("server", () => {
     expect((await app.request("/api/v1/repos/repo_nope")).status).toBe(404);
     const anonymous: IdentityProvider = { kind: "none", authenticate: async () => null };
     expect((await createApp({ store: await seeded(), identity: anonymous }).request("/api/v1/repos")).status).toBe(401);
+  });
+
+  test("writer unavailability returns 503 with Retry-After", async () => {
+    const store = await seeded();
+    store.tx = async () => {
+      throw new UnavailableError("this instance is not the writer now", 4);
+    };
+    const app = createApp({ store, identity: devIdentityProvider({}, {}) });
+    const response = await app.request("/api/v1/me/pins/repo_missing", { method: "PUT" });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("4");
+    expect(response.headers.get("content-type")).toBe("application/problem+json");
   });
 
   test("GET /api/v1/me returns the dev principal", async () => {

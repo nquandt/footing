@@ -238,16 +238,19 @@ function toResult(r: Row): CheckResult {
  * Store on bun:sqlite (ADR-0003). One connection; writes are serialized through `tx`.
  * `path` = ":memory:" for tests.
  */
-export function openSqliteStore(path: string, opts: { readonly?: boolean } = {}): Store {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new Database(path, opts.readonly ? { readonly: true } : { create: true });
-  if (!opts.readonly) {
+export function openSqliteStore(path: string | Database, opts: { readonly?: boolean } = {}): Store {
+  const ownsDatabase = typeof path === "string";
+  if (ownsDatabase && path !== ":memory:") mkdirSync(dirname(path as string), { recursive: true });
+  const db = ownsDatabase
+    ? new Database(path as string, opts.readonly ? { readonly: true } : { create: true })
+    : (path as Database);
+  if (ownsDatabase && !opts.readonly) {
     db.run("PRAGMA journal_mode = WAL");
     db.run("PRAGMA synchronous = NORMAL");
   }
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA busy_timeout = 5000");
-  if (!opts.readonly) migrate(db);
+  if (ownsDatabase && !opts.readonly) migrate(db);
 
   // Own statement cache (not db.query's): close() finalizes every statement it made, so the file is
   // released at once. Statements left to GC keep the -wal/-shm files open, which locks the directory on
@@ -1009,9 +1012,18 @@ export function openSqliteStore(path: string, opts: { readonly?: boolean } = {})
       },
     },
     close() {
-      for (const s of statements.values()) s.finalize();
+      for (const s of statements.values()) {
+        if (ownsDatabase) s.finalize();
+        else {
+          try {
+            s.finalize();
+          } catch {
+            // The handoff owns and may already have closed this database.
+          }
+        }
+      }
       statements.clear();
-      db.close(true);
+      if (ownsDatabase) db.close(true);
     },
   };
 }

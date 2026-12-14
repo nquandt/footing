@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { handleRunWebhook } from "@footing/agent-tasks";
+import { runScheduledStep } from "@footing/cli";
 import { createAgentRunClient } from "@footing/cli/judge";
 import { connectorRepoAccess } from "@footing/cli/repo-access";
 import { loadConfig, resolvePath } from "@footing/config";
@@ -10,10 +11,10 @@ import { managedIdentityTokens } from "@footing/managed-identity";
 import { type RunSignal, systemClock } from "@footing/ports";
 import { loadRulePackDir } from "@footing/rules";
 import { envSecretStore } from "@footing/secrets-env";
-import { openSqliteStore } from "@footing/store-sqlite";
 import web from "@footing/web/index.html";
 import { createApp } from "./app.ts";
 import { blobCliStore, cliStoreFromEnv, STORAGE_RESOURCE } from "./cli-release.ts";
+import { openServerDatabase } from "./database.ts";
 import { createOwnershipService } from "./ownership.ts";
 import { createProposalService } from "./proposal-service.ts";
 import { startSchedule } from "./schedule.ts";
@@ -28,7 +29,8 @@ import { webhookCaller } from "./webhook-caller.ts";
 const loaded = loadConfig();
 const { config } = loaded;
 const storePath = resolvePath(loaded, config.store.path);
-const store = openSqliteStore(storePath);
+const database = await openServerDatabase(storePath);
+const { store } = database;
 const packDirs =
   config.rulepacks.paths.length > 0
     ? config.rulepacks.paths.map((p) => resolvePath(loaded, p))
@@ -178,12 +180,11 @@ const server = Bun.serve({
 
 console.log(`footing server on ${server.url} (store: ${storePath})`);
 
-const cli = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
-const configArgs = loaded.file ? ["--config", loaded.file] : [];
-const scheduled = startSchedule({
+const schedule = startSchedule({
   ...config.schedule,
-  command: (step) => [process.execPath, cli, step, ...configArgs, "--db", storePath],
+  runStep: (step) => runScheduledStep(step, { configPath: loaded.file ?? undefined, store }),
 });
+const scheduled = schedule !== null;
 if (scheduled) console.log(`schedule: discover + assess every ${config.schedule.everyHours}h`);
 
 // The platform dashboard (optional; never throws, not awaited): off without PLATFORM_STATUS_KEY and
@@ -194,3 +195,15 @@ startPlatformStatus({
   agentClient: config.agent.client.kind,
   schedule: scheduled,
 });
+
+let stopping: Promise<void> | null = null;
+const stop = () => {
+  stopping ??= (async () => {
+    await schedule?.stop();
+    await server.stop();
+    await database.close();
+  })();
+  return stopping;
+};
+process.once("SIGINT", () => void stop());
+process.once("SIGTERM", () => void stop());

@@ -1,17 +1,8 @@
-// Footing in its own resource group (ADR-0021), in the deploy shape of the platform's products: this template
-// declares the Azure resources, and scripts/deploy.ts drives it (the image, the names).
+// Footing's resources, deployed by scripts/deploy.ts.
 //
-// Two modes, because the release workflow's deploy app is only Contributor of the group:
-// - deployBase=true (the owner, once: `bun scripts/deploy.ts --base-only`): the identity, the log workspace, the
-//   Container Apps environment, the storage account and its blob containers (the
-//   Litestream copy, and the CLI release with its two data roles: footing-id reads, the release uploader writes), and
-//   with deployKeyVault=true (`--key-vault`) the Key Vault that holds the GitHub App's key, with the identity's
-//   "Key Vault Crypto User". The role assignments need Owner (or User Access Administrator) of the group.
-// - deployApp=true (each release): only the container app. The base resources are read as `existing`.
-//
-// The database (ADR-0003): SQLite in WAL mode on the replica's own disk (an EmptyDir), never on a file share.
-// An init container restores it from Blob storage when the disk is empty; a Litestream sidecar copies every
-// change back. One replica, always on: there is one writer, and the server runs the scheduled assess.
+// The SQLite database is local to one Container Apps replica. The server and its embedded schedule share one
+// writer connection. The handoff library leases a Blob Storage lock across revision changes and syncs before stop.
+// Exactly one active revision and one replica avoid SQLite writers in separate processes.
 
 param location string = resourceGroup().location
 @description('The storage account name: "footingst<suffix>".')
@@ -243,10 +234,16 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
 }
 
 var image = '${imageRepository}:${imageTag}'
-var db = '/data/footing.db'
-// Litestream's Azure Blob replica URL: abs://<account>@<container>/<path>. The key is LITESTREAM_AZURE_ACCOUNT_KEY.
-var replica = 'abs://${storageName}@${backupContainerName}/footing.db'
-var litestreamEnv = [{ name: 'LITESTREAM_AZURE_ACCOUNT_KEY', secretRef: 'storage-key' }]
+var replicaPath = 'footing-handoff'
+var replicaUrl = 'abs://${storageName}@${backupContainerName}/${replicaPath}'
+var replicaEnv = [
+  { name: 'FOOTING_DB_REPLICA_ACCOUNT', value: storageName }
+  { name: 'FOOTING_DB_REPLICA_CONTAINER', value: backupContainerName }
+  { name: 'FOOTING_DB_REPLICA_PATH', value: replicaPath }
+  { name: 'FOOTING_DB_REPLICA_LEGACY_PATH', value: 'footing.db' }
+  { name: 'LITESTREAM_REPLICA_URL', value: replicaUrl }
+  { name: 'LITESTREAM_AZURE_ACCOUNT_KEY', secretRef: 'storage-key' }
+]
 var dataMount = [{ volumeName: 'data', mountPath: '/data' }]
 // The deployment's config: the secret footing-config, mounted read-only as a file (a Secret volume).
 var configDir = '/etc/footing'
@@ -298,7 +295,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
       )
     }
     template: {
-      // Exactly one replica: SQLite has one writer, and the schedule runs in the server.
+      // Exactly one server replica, with the schedule in the same writer process.
       scale: { minReplicas: 1, maxReplicas: 1 }
       volumes: [
         { name: 'data', storageType: 'EmptyDir' }
@@ -306,18 +303,6 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
           name: 'config'
           storageType: 'Secret'
           secrets: [{ secretRef: 'footing-config', path: 'footing.config.yaml' }]
-        }
-      ]
-      initContainers: [
-        {
-          // Restore the last copy when the disk is empty; nothing to do on the very first start.
-          name: 'restore'
-          image: image
-          command: ['/app/deploy/entrypoint.sh']
-          args: ['litestream', 'restore', '-if-db-not-exists', '-if-replica-exists', '-o', db, replica]
-          resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: litestreamEnv
-          volumeMounts: dataMount
         }
       ]
       containers: [
@@ -342,6 +327,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
               { name: 'FOOTING_CLI_ACCOUNT', value: storageName }
               { name: 'FOOTING_CLI_CONTAINER', value: cliContainerName }
             ],
+            replicaEnv,
             githubAppEnv,
             agentPlaneEnv,
             agentPlaneIdentityEnv,
@@ -351,15 +337,6 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
             { type: 'Liveness', httpGet: { path: '/healthz', port: 8080 } }
             { type: 'Startup', httpGet: { path: '/healthz', port: 8080 }, periodSeconds: 5, failureThreshold: 24 }
           ]
-        }
-        {
-          name: 'litestream'
-          image: image
-          command: ['/app/deploy/entrypoint.sh']
-          args: ['litestream', 'replicate', db, replica]
-          resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: litestreamEnv
-          volumeMounts: dataMount
         }
       ]
     }

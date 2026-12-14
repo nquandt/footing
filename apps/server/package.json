@@ -12,6 +12,7 @@
     "@footing/api-contract": "workspace:*",
     "@footing/config": "workspace:*",
     "@footing/store-sqlite": "workspace:*",
+    "@footing/handoff": "workspace:*",
     "@footing/identity-dev": "workspace:*",
     "@footing/identity-easyauth": "workspace:*",
     "@footing/web": "workspace:*",
