@@ -5,6 +5,10 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Dependabot (`.github/dependabot.yml`): Bun packages weekly, the Dockerfile's images and the GitHub Actions monthly,
+  as the platform proposes for each product.
+- Dead code removed: `RUNNERS` (the CLI's runner list; `runnerName` checks the names itself), `SUGGESTION_STATES`,
+  `SET_ASIDE_STATES` and `MeDto` had no reader.
 - Fix (Agent Plane 0.10): `GET /v1/version` requires Agent Plane `>=0.10.0` when Drafts run as the engineer
   (`agent.propose.owner: on-behalf-of`, the default; a run for a person is in Agent Plane 0.10.0), else `>=0.8.0`.
   A Draft that Sand refuses with `grant_required` or `policy_required` says what to do; `unsupported_feature` names

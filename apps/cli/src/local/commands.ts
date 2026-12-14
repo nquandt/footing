@@ -96,7 +96,6 @@ export interface LocalFlags {
   host?: string;
 }
 
-export const RUNNERS = ["worktree", "docker", "sand"] as const;
 export type RunnerName = "worktree" | "docker";
 
 /** `--runner`, else `$FOOTING_RUNNER`, else `worktree` (ADR-0022 amendment 1: docker is opt-in). */
