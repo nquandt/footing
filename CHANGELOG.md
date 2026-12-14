@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.8.1
+
 - Updates (major versions, were held in 0.8.0): hono 5.0.1 and TypeScript 7.0.2. No code change was necessary. Litestream
   stays on 0.3 (the replica's auth changes; deploy guide, "Not yet").
 - Docs: SQLite only, decided 2026-12-14. No move to Postgres; for SQLite beyond one file, see nquandt/sqliteless.
