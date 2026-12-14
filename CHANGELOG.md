@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.7.1
+
 - POC images: `ghcr.io/nquandt/footing` in the GitHub Container Registry, not Azure Container Registry (ADR-0023).
   The image job pushes with the workflow's token; the Bicep template has no registry and no AcrPull role; the deploy
   deletes no images and the container app pulls with no credential (the package is public).
