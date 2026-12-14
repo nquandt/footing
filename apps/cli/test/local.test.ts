@@ -288,8 +288,7 @@ describe("footing propose <path> --practice", () => {
     expect(git("branch", "--list", "footing/codeowners-own001")).toBe("");
   });
 
-  // One proposal end to end (a full propose takes about a second here, and a loaded machine can take several). Each
-  // text rule's messages are asserted per case in test/proposal.test.ts ("text checks"); this test covers the wiring.
+  // Each case is one full `footing propose` (about a second here), so each has its own test and its own 5 s budget.
   test("text checks: a file without a final new line is not committed", async () => {
     const suffix = "txt001";
     const r = await cli(
@@ -302,6 +301,21 @@ describe("footing propose <path> --practice", () => {
     );
     expect(r.code).toBe(1);
     expect(r.text).toContain("rejected: AGENTS.md: no new line at the end");
+    expect(git("branch", "--list", `footing/agents-md-${suffix}`)).toBe("");
+  });
+
+  test("text checks: a file with control characters is not committed", async () => {
+    const suffix = "txt002";
+    const r = await cli(
+      ["propose", checkout, "--practice", "agents-md", "--force", "--out", out],
+      (t) => {
+        writeFileSync(join(t.cwd, "repo", "AGENTS.md"), "# Agents\u0007\n");
+        return { title: "Proposal", explanation: "Explained.", files: [{ path: "AGENTS.md", reason: "r" }] };
+      },
+      suffix,
+    );
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("rejected: AGENTS.md: control characters");
     expect(git("branch", "--list", `footing/agents-md-${suffix}`)).toBe("");
   });
 
