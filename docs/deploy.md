@@ -10,7 +10,7 @@ deployment keeps (best outside this repository). The image holds no deployment's
 | Azure resources | [`infra/main.bicep`](../infra/main.bicep), driven by [`scripts/deploy.ts`](../scripts/deploy.ts) |
 | Image | [`Dockerfile`](../Dockerfile): Bun, `git`, Litestream. No config: the deploy mounts it |
 | The deployment's values | a [profile](#the-profile) (JSON) and a [Footing config](#the-config) (YAML) |
-| Build and deploy by hand | `bun scripts/deploy.ts --profile <file> --build local`: Docker buildx builds the image here and pushes it to the deployment's registry, then the deploy runs. No CI needed |
+| Build and deploy by hand | `bun scripts/deploy.ts --profile <file> --build local`: Docker buildx builds the image here and pushes it to `ghcr.io/nquandt/footing` (after `docker login ghcr.io`), then the deploy runs. No CI needed |
 | The POC | [`deploy/poc/`](../deploy/poc): its profile and config, an example for others. Its workflow [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys a tag `v*` ([The POC](#the-poc)) |
 | Checks | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): `bun run check` and a Bicep compile |
 | The CLI | standalone `footing` programs in the storage account's private container `cli`, served by the web app's "Install the CLI" page ([The CLI release](#the-cli-release)); never in the image |
@@ -95,7 +95,7 @@ Signed in with `az` as an owner of the subscription (or of the resource group), 
    bun scripts/deploy.ts --profile <profile> --base-only
    ```
 
-   It creates the group, the registry `footing<suffix>`, the identity `footing-id` and its AcrPull, the logs, the
+   It creates the group, the identity `footing-id`, the logs, the
    environment `footing-env`, and the storage account with the blob containers `litestream` and `cli` (with
    footing-id's Storage Blob Data Reader on `cli`; [The CLI release](#the-cli-release)). Rerun it after a change
    to the base resources in `infra/main.bicep`. Add `--key-vault` for the [GitHub App](#github-app)'s key. With
@@ -118,14 +118,14 @@ Signed in with `az` as an owner of the subscription (or of the resource group), 
    bun scripts/deploy.ts --profile <profile> --build local
    ```
 
-   It builds `footing:v<version>-<commit>` for linux/amd64 with `docker buildx`, pushes it after `az acr login`,
+   It builds `ghcr.io/nquandt/footing:v<version>-<commit>` for linux/amd64 with `docker buildx`, pushes it after `docker login ghcr.io`,
    deploys it, prints the URL and waits for `/healthz` to report the version. `--tag <tag>` names the image (for
-   example a release tag); a tag already in the registry is not built again. Add the redirect URI of step 2, then
+   example a release tag); a tag already in GHCR is not built again. Add the redirect URI of step 2, then
    open the URL and sign in. `--dry-run` shows the changes (`az deployment group what-if`) and changes nothing.
 
-The deploy builds no image in Azure (no ACR Task: its build time is billed). Without `--build local` the image must
-already be in the registry, else the script stops before any change and says how to get it. The app deploy needs
-Contributor of the group; the base deploy makes role assignments, so it needs Owner (or User Access Administrator).
+The deploy builds no image in Azure. Without `--build local` the image must already be in GHCR, else the script stops
+before any change and says how to get it. The image is public, so the app pulls it with no credential. The app deploy
+needs Contributor of the group; the base deploy makes role assignments, so it needs Owner (or User Access Administrator).
 
 ## Identities
 
@@ -357,15 +357,14 @@ caller again. To turn them on (Entra and Agent Plane steps):
 - The schedule: `schedule: discover exited 0` and `schedule: assess exited 0` in the log (Log Analytics
   `footing-logs`, `ContainerAppConsoleLogs_CL`), the first one five minutes after start.
 
-## Images and the registry
+## Images
 
-The registry is Basic (10 GB included). The POC's workflow keeps the newest 10 version tags, the tag being deployed
-and the image of the live app, and deletes the other tags and the untagged manifests
-([`scripts/registry-cleanup.ts`](../scripts/registry-cleanup.ts); `--dry-run` shows the plan). A deployment by hand
-can run it the same way.
+The images are in the GitHub Container Registry, `ghcr.io/nquandt/footing`, not in an Azure registry
+([ADR-0023](adr/0023-images-in-ghcr.md)). The POC's workflow pushes `footing:<tag>` with its own token and deletes no
+images. The package must be public (its visibility on the package's page, or `gh api -X PATCH user/packages/container/footing -f visibility=public`).
 
 A deploy with a tag whose image already exists makes no new revision unless the config changed. To replace the image
-under the same tag, delete it first (`az acr repository delete -n <registry> --image footing:<tag>`), push the new one
+under the same tag, delete that version of the package on GitHub first, push the new one
 (`--build local`), deploy, then `az containerapp revision restart` the active revision so it pulls the new image.
 
 ## The CLI release
@@ -420,7 +419,7 @@ any identity that has Storage Blob Data Contributor on `cli`, with the two `az s
 The owner's deployment: profile [`deploy/poc/profile.json`](../deploy/poc/profile.json) (`rg-footing`, centralus),
 config [`deploy/poc/footing.config.yaml`](../deploy/poc/footing.config.yaml). A tag `v<version>` runs
 [`deploy.yml`](../.github/workflows/deploy.yml): job `image` builds and pushes the image with GitHub Actions; the
-job `cli` builds and uploads the [CLI release](#the-cli-release); the deploy job cleans the registry and runs
+job `cli` builds and uploads the [CLI release](#the-cli-release); the deploy job runs
 `bun scripts/deploy.ts --profile deploy/poc/profile.json --tag <tag>`. Other
 deployments do not run this workflow.
 

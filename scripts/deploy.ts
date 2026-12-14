@@ -4,7 +4,7 @@
  * drives it, as the platform's products do. Every deployment-specific value comes from a profile (or a flag, or the
  * environment); the script has no defaults for any deployment (docs/deploy.md#the-profile).
  *
- *   bun scripts/deploy.ts --profile <file>               deploy the app; its image must be in the registry
+ *   bun scripts/deploy.ts --profile <file>               deploy the app; its image must be in GHCR
  *   bun scripts/deploy.ts --profile <file> --build local build a missing image with the local docker buildx, push it
  *   bun scripts/deploy.ts --profile <file> --tag v0.2.0  the image tag (default v<package.json version>-<commit>)
  *   bun scripts/deploy.ts --profile <file> --base-only   make or update the base resources only (once; Owner)
@@ -20,14 +20,15 @@
  * the POC's. The Footing config (footingConfig) is not in the image: the deploy validates it and gives it to the
  * container app as a secret, mounted as the file FOOTING_CONFIG names.
  *
- * The image: `--build local` builds `footing:<tag>` here (Docker with buildx) and pushes it to the deployment's
- * registry; the POC's deploy workflow builds it in GitHub Actions instead. The deploy builds no image in Azure (no ACR
- * Task: its build time is billed). A missing image stops the deploy before any change.
+ * The image: `ghcr.io/nquandt/footing:<tag>` in the GitHub Container Registry (ADR 0023; no Azure Container Registry).
+ * `--build local` builds it here (Docker with buildx, after `docker login ghcr.io`) and pushes it; the POC's deploy
+ * workflow builds it in GitHub Actions instead. The deploy builds no image in Azure. A missing image stops the deploy
+ * before any change. The image is public: the container app pulls it with no credential.
  * The GitHub token fallback (GITHUB_READ_TOKEN) is a secret: only from the environment, never in a profile.
  * Optional: PLATFORM_STATUS_KEY (a secret) and PLATFORM_DASHBOARD_IDS, from the environment, put Footing's live status
  * on the platform dashboard (nquandt/platform ADR 0009); the key becomes a secret of the container app.
  * Needs: az (signed in), bun, git. The app deploy needs Contributor of the group; --base-only makes the group and the
- * AcrPull role assignment, so it needs Owner of the group (or of the subscription, the first time).
+ * role assignments on the storage and the Key Vault, so it needs Owner of the group (or of the subscription, the first time).
  */
 import { createHash } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -247,7 +248,7 @@ export function missingValues(profile: Profile, baseOnly: boolean): string | nul
 
 /**
  * The command of a local build and push (`--build local`): `docker buildx` for linux/amd64, one image manifest (no
- * provenance or SBOM attestation, thus no image index: scripts/registry-cleanup.ts deletes untagged manifests).
+ * provenance or SBOM attestation, so the image is one manifest with one tag).
  */
 export function localBuildCommand(image: string): string[] {
   const flags = ["--platform", "linux/amd64", "--provenance=false", "--sbom=false"];
@@ -257,8 +258,8 @@ export function localBuildCommand(image: string): string[] {
 /** The text of a missing image: how to get it. */
 export function missingImageMessage(image: string): string {
   return [
-    `the image ${image} is not in the registry. The deploy builds no image unless asked. Get it one of two ways:`,
-    "  - this computer, with Docker and buildx: run the deploy again with --build local (it builds and pushes it);",
+    `the image ${image} is not in the GitHub Container Registry (or it is private). The deploy builds no image unless asked. Get it one of two ways:`,
+    "  - this computer, with Docker and buildx: run docker login ghcr.io, then the deploy again with --build local (it builds and pushes it);",
     `  - the POC's GitHub Actions workflow deploy.yml (a tag push, or a manual run for the tag; job "image").`,
   ].join("\n");
 }
@@ -266,9 +267,36 @@ export function missingImageMessage(image: string): string {
 /** The names with a suffix: the first 8 hex of sha256("<subscription>/<group>"), as the platform's products. */
 export function resourceNames(subscription: string, resourceGroup: string) {
   const suffix = createHash("sha256").update(`${subscription}/${resourceGroup}`).digest("hex").slice(0, 8);
-  return { registry: `footing${suffix}`, storage: `footingst${suffix}`, keyVault: `footingkv${suffix}` };
+  return { storage: `footingst${suffix}`, keyVault: `footingkv${suffix}` };
 }
 export type Names = ReturnType<typeof resourceNames>;
+
+/** The image repository in the GitHub Container Registry. The same as imageRepository in infra/main.bicep. */
+export const IMAGE_REPOSITORY = "ghcr.io/nquandt/footing";
+
+/**
+ * True when GHCR has the tag. The image is public, so an anonymous token reads it; a private image answers no token
+ * and counts as missing (the deploy then stops with the message below).
+ */
+export async function imageInRegistry(tag: string): Promise<boolean> {
+  const repository = IMAGE_REPOSITORY.slice("ghcr.io/".length);
+  const token = await fetch(`https://ghcr.io/token?scope=repository:${repository}:pull`).then(
+    (response) => (response.ok ? (response.json() as Promise<{ token?: string }>) : null),
+    () => null,
+  );
+  if (!token?.token) return false;
+  return fetch(`https://ghcr.io/v2/${repository}/manifests/${tag}`, {
+    method: "HEAD",
+    headers: {
+      Authorization: `Bearer ${token.token}`,
+      Accept:
+        "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json",
+    },
+  }).then(
+    (response) => response.status === 200,
+    () => false,
+  );
+}
 
 export interface GitHubApp {
   appId: string;
@@ -449,7 +477,6 @@ export function templateParameters(input: {
   const githubApp = baseOnly ? { appId: "", keyId: "", installationId: "" } : githubAppSettings(profile);
   const parameters: Record<string, string | boolean | string[]> = {
     location: profile.location,
-    registryName: names.registry,
     storageName: names.storage,
     deployBase: baseOnly,
     deployApp: !baseOnly,
@@ -533,7 +560,7 @@ async function main(argv: string[]): Promise<number> {
   const version = ((await Bun.file("package.json").json()) as { version: string }).version;
   const tag = options.tag ?? `v${version}-${await run(["git", "rev-parse", "--short", "HEAD"])}`;
   const what = options.baseOnly ? "base resources" : `app ${tag}`;
-  console.log(`deploy: ${what} in ${profile.resourceGroup} (registry ${names.registry}, storage ${names.storage})`);
+  console.log(`deploy: ${what} in ${profile.resourceGroup} (storage ${names.storage})`);
   const githubToken = options.baseOnly ? "" : (process.env.GITHUB_READ_TOKEN ?? "");
   const status = statusSettings(process.env.PLATFORM_STATUS_KEY, process.env.PLATFORM_DASHBOARD_IDS);
   if ("warning" in status && status.warning) console.error(`deploy: ${status.warning}`);
@@ -574,14 +601,11 @@ async function main(argv: string[]): Promise<number> {
       await az([...group, "--tags", "product=footing", "-o", "none"]);
     }
   } else if (!options.dryRun) {
-    const image = `${names.registry}.azurecr.io/footing:${tag}`;
-    const showTags = ["acr", "repository", "show-tags", "-n", names.registry, "--repository", "footing", "-o", "tsv"];
-    const tags = await az(showTags, { allowFailure: true });
-    if (tags.split(/\s+/).includes(tag)) {
-      console.log(`deploy: the image ${image} is in the registry`);
+    const image = `${IMAGE_REPOSITORY}:${tag}`;
+    if (await imageInRegistry(tag)) {
+      console.log(`deploy: the image ${image} is in GHCR`);
     } else if (options.build === "local") {
-      console.log(`deploy: --build local: build ${image} with docker buildx and push it`);
-      await az(["acr", "login", "-n", names.registry]);
+      console.log(`deploy: --build local: build ${image} with docker buildx and push it (docker login ghcr.io first)`);
       const child = Bun.spawn(localBuildCommand(image), { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
       if ((await child.exited) !== 0) throw new Error(`the local build of ${image} failed (docker buildx)`);
     } else {

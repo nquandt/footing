@@ -21,7 +21,7 @@ import {
 } from "./deploy.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "footing-deploy-"));
-const NAMES = { registry: "footingabc", storage: "footingstabc", keyVault: "footingkvabc" };
+const NAMES = { storage: "footingstabc", keyVault: "footingkvabc" };
 const BASE = { resourceGroup: "rg-x", location: "westeurope", tenantId: "t-1" };
 const profileOf = (given: Record<string, unknown>, env: Record<string, string> = {}): Profile =>
   resolveProfile({ profile: given, profileDir: dir, env, cwd: dir });
@@ -94,12 +94,11 @@ test("each value: the flag, else the profile, else the environment; unknown fiel
 test("names carry a stable suffix within Azure's limits", () => {
   const a = resourceNames("sub-1", "rg-footing");
   expect(a).toEqual(resourceNames("sub-1", "rg-footing"));
-  expect(a.registry).toMatch(/^footing[0-9a-f]{8}$/);
   expect(a.storage).toMatch(/^footingst[0-9a-f]{8}$/);
   expect(a.storage.length).toBeLessThanOrEqual(24);
   expect(a.keyVault).toMatch(/^footingkv[0-9a-f]{8}$/);
   expect(a.keyVault.length).toBeLessThanOrEqual(24);
-  expect(resourceNames("sub-2", "rg-footing").registry).not.toBe(a.registry);
+  expect(resourceNames("sub-2", "rg-footing").storage).not.toBe(a.storage);
 });
 
 test("admins are UPNs; webhook callers are client IDs", () => {
@@ -347,6 +346,6 @@ test("the POC profile: identifiers only, its config valid; the sign-in app and t
 });
 
 test("a missing image says how to get it, the local build first", () => {
-  const text = missingImageMessage("footingabc.azurecr.io/footing:v1");
+  const text = missingImageMessage("ghcr.io/nquandt/footing:v1");
   expect(text.indexOf("--build local")).toBeLessThan(text.indexOf("deploy.yml"));
 });

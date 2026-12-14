@@ -13,7 +13,6 @@ infra/
   modules/
     identity.bicep              user-assigned managed identity
     monitoring.bicep            Log Analytics (or existing)
-    registry.bicep              ACR (or existing)
     keyvault.bicep              Key Vault, RBAC mode (or existing)
     storage.bicep               storage account: blobs litestream, artifacts, agent-artifacts; queues footing-jobs, agent-runs
     environment.bicep           Container Apps environment (or existing)
@@ -32,7 +31,7 @@ infra/
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
-| `namePrefix` | `footing` | Resource names `<prefix>-<env>-<type>`; storage/ACR names sanitized. |
+| `namePrefix` | `footing` | Resource names `<prefix>-<env>-<type>`; storage names sanitized. |
 | `env` | — | `dev` \| `prod` |
 | `location` | `resourceGroup().location` | |
 | `tags` | `{}` | Merged onto every resource. |
@@ -63,7 +62,7 @@ infra/
 | `footing-runner` container apps job | `triggerType: Event`, KEDA `azure-queue` scaler on `footing-jobs` (MI auth), `parallelism: 1`, `replicaCompletionCount: 1`, `maxExecutions: runnerMaxParallel`, `replicaTimeout: 1800`. Env: `FOOTING_SERVER_URL` (internal FQDN). No model keys. The runner image includes `git` (collect clones repos, [ADR-0019](../adr/0019-collect-content-from-a-clone.md)); a clone lives in the execution's temporary storage and is deleted when the job ends, so ephemeral storage must cover `collect.concurrentClones` × the largest repo under `collect.maxRepoBytes`. |
 | `footing-agent-host` container app (POC, Phase 3) | Same single-writer pattern as the server (1 replica, single revision, `EmptyDir` + Litestream to `litestream/agent-host/`). **Internal ingress only**. Serves Propose only. Env: Key Vault refs for `agent-host-api-key`, `agent-github-pat`, `agent-ado-pat`, `agent-host-login-key` (encrypts engineers' Copilot logins). |
 | `footing-agent-sandbox` container apps job (POC, Phase 3) | `triggerType: Event`, KEDA `azure-queue` scaler on `agent-runs`, one execution per run, `replicaTimeout: 1800`, `maxExecutions: agentSandboxMaxParallel`. Env: `AGENT_HOST_URL` (internal FQDN), Foundry endpoint, Key Vault ref for the Foundry key. On-behalf-of runs get the engineer's Copilot token from the host at claim, not from env. |
-| Role assignments | MI → AcrPull (ACR), Storage Blob Data Contributor, Storage Queue Data Contributor (storage), Key Vault Secrets User and Key Vault Crypto User (vault; the latter signs the GitHub App JWT with the non-exportable App key). |
+| Role assignments | MI → Storage Blob Data Contributor, Storage Queue Data Contributor (storage), Key Vault Secrets User and Key Vault Crypto User (vault; the latter signs the GitHub App JWT with the non-exportable App key). |
 
 ## Key Vault secrets (created outside Bicep, by name)
 
@@ -98,7 +97,7 @@ az deployment group create \
   --resource-group <existing-rg> \
   --template-file infra/main.bicep \
   --parameters infra/env/dev.bicepparam \
-  --parameters serverImage=<acr>/footing-server@sha256:... runnerImage=<acr>/footing-runner@sha256:...
+  --parameters serverImage=ghcr.io/<owner>/footing-server@sha256:... runnerImage=ghcr.io/<owner>/footing-runner@sha256:...
 ```
 
 `what-if` runs first in CI. Outputs: server FQDN, MI client id, and, when
@@ -107,7 +106,7 @@ az deployment group create \
 ## CI/CD (described, not in the docs PR)
 
 GitHub Actions with OIDC federated credentials to an Entra app scoped to the resource group: build →
-test → image build and scan → push to ACR → `what-if` → deploy (manual approval for prod). Adding
+test → image build and scan → push to GHCR → `what-if` → deploy (manual approval for prod). Adding
 workflow files may need a person with workflow push rights.
 
 ## Risks

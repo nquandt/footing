@@ -2,8 +2,8 @@
 // declares the Azure resources, and scripts/deploy.ts drives it (the image, the names).
 //
 // Two modes, because the release workflow's deploy app is only Contributor of the group:
-// - deployBase=true (the owner, once: `bun scripts/deploy.ts --base-only`): the registry, the identity and its
-//   AcrPull, the log workspace, the Container Apps environment, the storage account and its blob containers (the
+// - deployBase=true (the owner, once: `bun scripts/deploy.ts --base-only`): the identity, the log workspace, the
+//   Container Apps environment, the storage account and its blob containers (the
 //   Litestream copy, and the CLI release with its two data roles: footing-id reads, the release uploader writes), and
 //   with deployKeyVault=true (`--key-vault`) the Key Vault that holds the GitHub App's key, with the identity's
 //   "Key Vault Crypto User". The role assignments need Owner (or User Access Administrator) of the group.
@@ -14,8 +14,6 @@
 // change back. One replica, always on: there is one writer, and the server runs the scheduled assess.
 
 param location string = resourceGroup().location
-@description('The registry name: "footing<suffix>", where the suffix is the first 8 hex of sha256("<subscription>/<group>").')
-param registryName string
 @description('The storage account name: "footingst<suffix>".')
 param storageName string
 param identityName string = 'footing-id'
@@ -71,7 +69,8 @@ param platformStatusKey string = ''
 param platformDashboardIds string = ''
 
 var tags = { product: 'footing' }
-var roleAcrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
+// The image is in the GitHub Container Registry (ADR 0023): public, so the app pulls it with no credential.
+var imageRepository = 'ghcr.io/nquandt/footing'
 // Key Vault Crypto User: use keys (sign), not manage or export them.
 var roleKeyVaultCryptoUser = '12338af0-0e69-4776-bea7-57ae8d297424'
 // The CLI release: footing-id reads it (the server streams the files), the release workflow's deploy app writes it.
@@ -80,28 +79,10 @@ var roleBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
 // == Base resources
 
-resource registryNew 'Microsoft.ContainerRegistry/registries@2023-07-01' = if (deployBase) {
-  name: registryName
-  location: location
-  tags: tags
-  sku: { name: 'Basic' }
-  properties: { adminUserEnabled: false }
-}
-
 resource identityNew 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (deployBase) {
   name: identityName
   location: location
   tags: tags
-}
-
-resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployBase) {
-  name: guid(registryNew.id, identityName, roleAcrPull)
-  scope: registryNew
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleAcrPull)
-    principalId: identityNew!.properties.principalId
-    principalType: 'ServicePrincipal'
-  }
 }
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (deployBase) {
@@ -214,10 +195,6 @@ resource keyVaultCryptoUser 'Microsoft.Authorization/roleAssignments@2022-04-01'
 
 // == The app (each release)
 
-resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
-  name: registryName
-}
-
 resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
   name: identityName
 }
@@ -250,7 +227,7 @@ resource agentPlaneIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@20
   name: agentPlaneIdentityParts[8]
 }
 
-// footing-id always (registry pull, Key Vault); optional Azure DevOps and Agent Plane identities are attached alongside it.
+// footing-id always (storage, Key Vault); optional Azure DevOps and Agent Plane identities are attached alongside it.
 var appIdentities = union(
   { '${identity.id}': {} },
   empty(azureDevOpsIdentityId) ? {} : { '${adoIdentity.id}': {} },
@@ -265,7 +242,7 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
   name: storageName
 }
 
-var image = '${registry.properties.loginServer}/${appName}:${imageTag}'
+var image = '${imageRepository}:${imageTag}'
 var db = '/data/footing.db'
 // Litestream's Azure Blob replica URL: abs://<account>@<container>/<path>. The key is LITESTREAM_AZURE_ACCOUNT_KEY.
 var replica = 'abs://${storageName}@${backupContainerName}/footing.db'
@@ -311,7 +288,6 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
         targetPort: 8080
         transport: 'auto'
       }
-      registries: [{ server: registry.properties.loginServer, identity: identity.id }]
       secrets: concat(
         [
           { name: 'storage-key', value: storage.listKeys().keys[0].value }
@@ -388,7 +364,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
       ]
     }
   }
-  dependsOn: [acrPull, backupContainer]
+  dependsOn: [backupContainer]
 }
 
 // Sign-in for people and services (Container Apps authentication, Entra). Only /healthz and /v1/version are open (both

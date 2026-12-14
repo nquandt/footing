@@ -32,6 +32,7 @@ work subscription and its resource groups are not used.
   whose build time is billed. The deploy script builds nothing: a missing image stops it, unless `--build local`
   (the local `docker buildx`, for a computer with no CI). Before each deploy the workflow deletes old images (newest
   10 version tags, the tag being deployed and the live image stay), so the Basic registry stays under its 10 GB.
+  *Amended 2026-12-13 ([ADR-0023](0023-images-in-ghcr.md)):* the images are in GHCR; no Azure registry, no cleanup step.
 - **One container app, one replica, always on.** The server serves the API and the web app and runs
   `discover` + `assess` on a timer (`schedule.everyHours`) as child processes of the CLI. No runner job yet
   ([ADR-0008](0008-stateless-runners-in-container-apps-jobs.md) stays the plan when collection outgrows this).
