@@ -132,7 +132,10 @@ module.exports = {
   options: {
     doNotFollow: { path: "node_modules" },
     exclude: { path: "(^|/)node_modules/|/test/fixtures/" },
-    tsPreCompilationDeps: true,
+    // swc parses the TypeScript sources (type-only imports included), not the TypeScript API: dependency-cruiser
+    // 18.9 supports no TypeScript 7.0 (it needs 7.1), and without a parser it cruised 0 modules and passed.
+    // scripts/lint-deps.ts fails the step when a module is missing or dependency-cruiser reports an issue.
+    parser: "swc",
     combinedDependencies: false,
     preserveSymlinks: false,
     tsConfig: { fileName: "tsconfig.json" },
