@@ -301,8 +301,6 @@ export const UsageDto = z.object({
 });
 export type UsageDto = z.infer<typeof UsageDto>;
 
-export const MeDto = z.object({ userId: z.string(), upn: z.string(), displayName: z.string() }).passthrough();
-
 // ---- Teams, the signed-in person, pins ----
 
 export const TeamDto = z.object({

@@ -1089,7 +1089,10 @@
               "output_invalid",
               "provider_error",
               "timeout",
-              "cancelled"
+              "cancelled",
+              "grant_required",
+              "login_required",
+              "policy_required"
             ]
           },
           "errors": {

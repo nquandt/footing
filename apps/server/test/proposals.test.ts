@@ -563,6 +563,7 @@ describe("drafts: the draft run and Footing's checks", () => {
     expect(p.status).toBe("failed");
     expect(p.error?.code).toBe("unsupported_feature");
     expect(p.error?.message).toContain("R-7");
+    expect(p.error?.message).toContain("Agent Plane 0.10.0");
     expect((await s.suggestion())?.state).toBe("open");
     expect((await s.start()).status).toBe(202);
   });
@@ -584,6 +585,22 @@ describe("drafts: the draft run and Footing's checks", () => {
     expect(p.status).toBe("failed");
     expect(p.error).toEqual({ code: "provider_error", message: "model down" });
     expect((await s.suggestion())?.state).toBe("open");
+  });
+
+  test("Sand's refusals of a person's run say what to do (Agent Plane 0.10.0 error codes)", async () => {
+    for (const [code, says] of [
+      ["grant_required", "Settings → Services"],
+      ["login_required", "sand login github-copilot"],
+      ["policy_required", "repository list"],
+    ] as const) {
+      const s = await setup({ draft: () => ({ runMs: 1000, error: { code, message: `sand: ${code}` } }) });
+      const { body } = await s.start();
+      await s.settle();
+      const p = (await s.get(body.id)).body;
+      expect(p.status).toBe("failed");
+      expect(p.error?.code).toBe(code);
+      expect(p.error?.message).toContain(says);
+    }
   });
 });
 

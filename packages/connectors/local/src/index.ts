@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type {
@@ -31,25 +31,39 @@ export function localRepoPath(absPath: string): string {
   return absPath.split(sep).join("/").replace(/^\/+/, "");
 }
 
-function git(cwd: string, args: string[]): string | null {
-  try {
-    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return null;
-  }
+/** stdout of a git command, or null on a failure (`notRepo`: the folder is in no work tree). */
+function git(cwd: string, args: string[]): Promise<{ out: string | null; notRepo: boolean }> {
+  return new Promise((done) => {
+    execFile("git", args, { cwd, encoding: "utf8" }, (err, stdout, stderr) =>
+      done(err ? { out: null, notRepo: /not a git repository/i.test(stderr) } : { out: stdout.trim(), notRepo: false }),
+    );
+  });
 }
 
-/** Git info only when the directory is itself the top of a work tree (not a folder inside another repo). */
+/**
+ * Git info only when the directory is itself the top of a work tree (not a folder inside another repo). Two git
+ * processes at once, and no blocking call: one git process costs 100 ms or more on a busy Windows computer.
+ */
 async function gitInfo(
   root: string,
 ): Promise<{ branch: string | null; headSha: string | null; lastCommitAt: string | null } | null> {
-  const top = git(root, ["rev-parse", "--show-toplevel"]);
-  if (!top || (await realpath(top)) !== (await realpath(root))) return null;
-  const log = git(root, ["log", "-1", "--format=%H %cI"]);
-  const [sha, at] = log ? log.split(" ") : [];
+  const [top, log] = await Promise.all([
+    // The top of the work tree, then HEAD's ref: refs/heads/<branch>, or HEAD when detached.
+    git(root, ["rev-parse", "--show-toplevel", "--symbolic-full-name", "HEAD"]),
+    git(root, ["log", "-1", "--format=%H %cI"]),
+  ]);
+  if (top.notRepo) return null;
+  // No commit yet: the top and the branch one at a time.
+  const [dir, ref] = top.out ? top.out.split("\n") : [(await git(root, ["rev-parse", "--show-toplevel"])).out];
+  if (!dir || (await realpath(dir)) !== (await realpath(root))) return null;
+  const [sha, at] = log.out ? log.out.split(" ") : [];
   return {
-    branch: git(root, ["symbolic-ref", "--short", "HEAD"]),
-    headSha: sha ?? null,
+    branch: ref
+      ? ref.startsWith("refs/heads/")
+        ? ref.slice("refs/heads/".length)
+        : null
+      : (await git(root, ["symbolic-ref", "--short", "HEAD"])).out,
+    headSha: sha || null,
     lastCommitAt: at ? new Date(at).toISOString() : null,
   };
 }

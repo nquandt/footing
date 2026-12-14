@@ -89,5 +89,21 @@ describe("local connector", () => {
     expect(facts["git.default_branch"]).toBe("main");
     expect(facts["git.default_branch.last_commit_at"]).toBe("2026-11-01T12:00:00.000Z");
     expect(String(facts["git.default_branch.head_sha"])).toMatch(/^[0-9a-f]{40}$/);
+    // A detached HEAD names no branch; the commit stays.
+    git("checkout", "-q", "--detach");
+    const detached = await localConnector.create({ path: dir }, ctx).collectPlatformFacts({} as never);
+    expect(detached.find((f) => f.key === "git.default_branch")).toBeUndefined();
+    expect(detached.find((f) => f.key === "git.default_branch.head_sha")?.value).toBe(
+      facts["git.default_branch.head_sha"],
+    );
+  });
+
+  test("git work tree with no commit yet: the branch, no head sha", async () => {
+    const dir = repoDir({ "README.md": "x" });
+    execFileSync("git", ["init", "-q", "-b", "trunk"], { cwd: dir, stdio: "ignore" });
+    const facts = await localConnector.create({ path: dir }, ctx).collectPlatformFacts({} as never);
+    expect(facts.find((f) => f.key === "git.default_branch")?.value).toBe("trunk");
+    expect(facts.find((f) => f.key === "git.default_branch.head_sha")).toBeUndefined();
+    expect(facts.find((f) => f.key === "git.default_branch.last_commit_at")?.confidence).toBe("unavailable");
   });
 });
