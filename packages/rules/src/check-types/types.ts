@@ -21,8 +21,7 @@ export interface ContentProbe {
  * pure: it never calls a model). The shape of the agent-tasks judge outcome.
  */
 export type RecordedJudgment =
-  | { status: "judged"; judgment: Judgment; cached?: boolean }
-  | { status: "unknown"; reason: string; detail?: string };
+  { status: "judged"; judgment: Judgment; cached?: boolean } | { status: "unknown"; reason: string; detail?: string };
 
 export interface EvalContext {
   facts: ReadonlyMap<string, Fact>;

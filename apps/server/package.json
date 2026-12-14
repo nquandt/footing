@@ -15,7 +15,7 @@
     "@footing/identity-dev": "workspace:*",
     "@footing/identity-easyauth": "workspace:*",
     "@footing/web": "workspace:*",
-    "hono": "^4.10.0",
+    "hono": "^4.13.26",
     "@footing/rules": "workspace:*",
     "@footing/cli": "workspace:*",
     "@footing/agent-tasks": "workspace:*",
