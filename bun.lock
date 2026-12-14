@@ -61,6 +61,7 @@
       "name": "@footing/server",
       "version": "0.1.0",
       "dependencies": {
+        "@azure/storage-blob": "^12.34.0",
         "@footing/agent-run-contract": "workspace:*",
         "@footing/agent-tasks": "workspace:*",
         "@footing/api-contract": "workspace:*",
