@@ -5,6 +5,9 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Updates (major versions, were held in 0.8.0): hono 5.0.1 and TypeScript 7.0.2. No code change was necessary. Litestream
+  stays on 0.3 (the replica's auth changes; deploy guide, "Not yet").
+
 ## 0.8.0
 
 - Updates: Bun 1.4.5 (CI, deploy, image `oven/bun:1.4.5`), hono 4.13.26, @tanstack/react-router 1.171.0, Biome 2.6.11
