@@ -34,7 +34,10 @@ const commit = (files: Record<string, string>, message: string) => {
   git("commit", "-q", "-m", message);
   return git("rev-parse", "HEAD");
 };
+// The history is made before the tests, and a test moves the checkout to the next commit with one git process (a git
+// process costs 100 ms or more on a busy Windows computer; three per commit made the test exceed its 5 s).
 git("init", "-q", "-b", "main");
+git("config", "maintenance.auto", "false"); // a commit starts no `git maintenance` process
 const first = commit(
   {
     "AGENTS.md": "# Agents\n\nBuild: `bun install`. Test: `bun test`.\n",
@@ -43,6 +46,11 @@ const first = commit(
   },
   "init",
 );
+const second = commit({ "CHANGELOG.md": "# Changes\n" }, "changelog");
+const third = commit({ "AGENTS.md": "# Agents\n\nRun `npm test`.\n" }, "agents");
+/** Move main (and the files on disk) to `sha`. */
+const checkoutAt = (sha: string) => git("reset", "-q", "--hard", sha);
+checkoutAt(first);
 
 const config = join(root, "footing.config.yaml");
 writeFileSync(
@@ -178,12 +186,12 @@ describe("footing assess with a judge", () => {
     expect(host.submitted).toHaveLength(1);
 
     // A new commit that leaves AGENTS.md alone: the judgment of the first commit is reused.
-    commit({ "CHANGELOG.md": "# Changes\n" }, "changelog");
+    checkoutAt(second);
     const unchanged = await assess();
     expect(unchanged.result).toMatchObject({ status: "pass", evidence: { cached: true } });
     expect(host.submitted).toHaveLength(1);
 
-    const third = commit({ "AGENTS.md": "# Agents\n\nRun `npm test`.\n" }, "agents");
+    checkoutAt(third);
     const changed = await assess();
     expect(host.submitted).toHaveLength(2);
     expect(host.submitted[1]?.input).toMatchObject({ ref: third });
@@ -196,7 +204,6 @@ describe("footing assess with a judge", () => {
   });
 
   test("--rejudge: the cached judgment is not read; a new run grades the same commit and its judgment is cached", async () => {
-    const third = host.submitted[1]?.input as { ref: string };
     const before = await assess();
     expect(before.result).toMatchObject({ status: "fail", evidence: { cached: true } });
     expect(host.submitted).toHaveLength(2);
@@ -204,7 +211,7 @@ describe("footing assess with a judge", () => {
     // No --force: nothing changed, so nothing is collected; the judge still runs (the script now grades 4).
     const rejudged = await assess("--rejudge");
     expect(host.submitted).toHaveLength(3);
-    expect(host.submitted[2]?.input).toMatchObject({ ref: third.ref });
+    expect(host.submitted[2]?.input).toMatchObject({ ref: third });
     expect(rejudged.result).toMatchObject({ status: "pass", reason: "AGENTS.md scores 1: Short and accurate." });
     expect(rejudged.result?.evidence).not.toMatchObject({ cached: true });
     expect(rejudged.usage).toHaveLength(3);

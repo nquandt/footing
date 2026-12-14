@@ -93,7 +93,6 @@ export interface LocalFlags {
   live?: boolean;
   verbose?: boolean;
   patch?: string;
-  "no-branch"?: boolean;
   host?: string;
 }
 
@@ -434,8 +433,10 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     return 2;
   }
   let allowed: string[];
+  let atHead: Awaited<ReturnType<typeof headTree>>;
   try {
-    allowed = allowedPaths(topicDef, await headTree(s.run, s.repo.root, s.repo.head));
+    atHead = await headTree(s.run, s.repo.root, s.repo.head);
+    allowed = allowedPaths(topicDef, atHead);
   } catch (err) {
     s.out(`no proposal: ${err instanceof Error ? err.message : String(err)}`);
     return 2;
@@ -567,9 +568,8 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     };
     // Committed: the files the agent changed AND listed AND the topic's proposalPaths allow; nothing else.
     await git(s.run, repoDir, ["add", "-A"]);
-    const touched = (await git(s.run, repoDir, ["diff", "--cached", "--name-only", "--no-renames"]))
-      .split("\n")
-      .filter(Boolean);
+    const modes = await stagedModes(s.run, repoDir);
+    const touched = [...modes.keys()];
     if (!touched.length) {
       s.out(`no change${files.length ? ` (the agent listed ${files.map((f) => f.path).join(", ")})` : ""}`);
       if (proposal.explanation) s.out(proposal.explanation);
@@ -588,7 +588,7 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       );
       return 1;
     }
-    const problems = await checkStaged(s, repoDir, keep, topic, flags.notes ?? "");
+    const problems = await checkStaged(s, repoDir, keep, modes, atHead, topic, flags.notes ?? "");
     if (problems.length) {
       for (const p of problems) s.out(`rejected: ${p}`);
       s.out("no commit: the proposal failed its checks");
@@ -606,7 +606,10 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     writeFileSync(join(work, "COMMIT_MSG"), message);
     await git(s.run, repoDir, ["commit", "-q", "-F", join(work, "COMMIT_MSG")]);
     keepBranch = true;
-    const stat = await git(s.run, s.repo.root, ["diff", "--stat", `${s.repo.head}..${branch}`]);
+    const [stat, formatted] = await Promise.all([
+      git(s.run, s.repo.root, ["diff", "--stat", `${s.repo.head}..${branch}`]),
+      patchFile ? s.run(["git", "format-patch", "-1", "--stdout", branch], { cwd: s.repo.root }) : undefined,
+    ]);
     writeFileSync(join(outDir, "proposal.json"), JSON.stringify(proposal, null, 2));
     writeFileSync(join(outDir, "proposal.md"), proposalMarkdown(proposal, stat));
     s.out("");
@@ -615,8 +618,8 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     s.out(stat);
     for (const f of proposal.files) s.out(`  ${f.path}: ${f.reason}`);
     for (const t of proposal.stillToDo) s.out(`still to do: ${t}`);
-    if (patchFile) {
-      const r = await s.run(["git", "format-patch", "-1", "--stdout", branch], { cwd: s.repo.root });
+    if (patchFile && formatted) {
+      const r = formatted;
       if (r.code !== 0) throw new Error(`git format-patch: ${r.stderr.trim()}`);
       writeFileSync(patchFile, r.stdout, { flag: "wx" });
       s.out(`patch: ${patchFile} (git am < it, or git apply)`);
@@ -644,6 +647,23 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
 }
 
 /**
+ * The staged changes against HEAD, each with its new mode ("000000": deleted), from one `git diff --cached --raw`
+ * (paths as they are, `-z`).
+ */
+export async function stagedModes(run: Exec, repoDir: string): Promise<Map<string, string>> {
+  const raw = await git(run, repoDir, ["diff", "--cached", "--raw", "--no-renames", "-z"]);
+  const modes = new Map<string, string>();
+  const parts = raw.split("\0");
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const meta = parts[i] ?? "";
+    const path = parts[i + 1] ?? "";
+    if (!meta.startsWith(":") || !path) continue;
+    modes.set(path, meta.slice(1).split(" ")[1] ?? "");
+  }
+  return modes;
+}
+
+/**
  * The checks of the staged proposal before its commit: regular files only (no link, no deletion), text that is
  * bounded UTF-8 with a final new line, CODEOWNERS owners from `--notes` or HEAD, and the diff applies to HEAD
  * (`git apply --check` against an index of HEAD).
@@ -652,19 +672,15 @@ async function checkStaged(
   s: Setup,
   repoDir: string,
   paths: string[],
+  modes: Map<string, string>,
+  atHead: Map<string, unknown>,
   topic: string,
   notes: string,
 ): Promise<string[]> {
   const problems: string[] = [];
-  const staged = await git(s.run, repoDir, ["ls-files", "-s", "-z", "--", ...paths]);
-  const modes = new Map<string, string>();
-  for (const rec of staged.split("\0")) {
-    const tab = rec.indexOf("\t");
-    if (tab > 0) modes.set(rec.slice(tab + 1), rec.split(" ")[0] ?? "");
-  }
   for (const p of paths) {
     const mode = modes.get(p);
-    if (!mode) {
+    if (!mode || mode === "000000") {
       problems.push(`${p}: deleted (a proposal creates or replaces files, it does not delete them)`);
       continue;
     }
@@ -676,22 +692,24 @@ async function checkStaged(
     const bad = checkText(p, bytes) ?? checkSecrets(p, new TextDecoder().decode(bytes));
     if (bad) problems.push(bad);
     else if (topic === "codeowners") {
-      const before = await s.run(["git", "show", `${s.repo.head}:${p}`], { cwd: repoDir });
-      const owners = checkCodeowners(new TextDecoder().decode(bytes), before.code === 0 ? before.stdout : "", notes);
+      // The owners at HEAD may stay; a file new in this change has none.
+      const before = atHead.has(p) ? await s.run(["git", "show", `${s.repo.head}:${p}`], { cwd: repoDir }) : null;
+      const owners = checkCodeowners(new TextDecoder().decode(bytes), before?.code === 0 ? before.stdout : "", notes);
       if (owners) problems.push(owners);
     }
   }
   if (problems.length) return problems;
-  const diff = await s.run(["git", "diff", "--cached", "--binary", "--no-renames", s.repo.head, "--", ...paths], {
-    cwd: repoDir,
-  });
-  if (diff.code !== 0) return [`git diff: ${diff.stderr.trim()}`];
   const scratch = mkdtempSync(join(s.home, "work", "check-"));
   try {
+    // The diff and the index of HEAD at once: neither writes the worktree's index.
+    const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
+    const [diff, read] = await Promise.all([
+      s.run(["git", "diff", "--cached", "--binary", "--no-renames", s.repo.head, "--", ...paths], { cwd: repoDir }),
+      s.run(["git", "read-tree", s.repo.head], { cwd: repoDir, env }),
+    ]);
+    if (diff.code !== 0) return [`git diff: ${diff.stderr.trim()}`];
     const patch = join(scratch, "proposal.patch");
     writeFileSync(patch, diff.stdout);
-    const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
-    const read = await s.run(["git", "read-tree", s.repo.head], { cwd: repoDir, env });
     const apply =
       read.code === 0 ? await s.run(["git", "apply", "--check", "--cached", patch], { cwd: repoDir, env }) : read;
     if (apply.code !== 0)

@@ -42,6 +42,7 @@ runPersonas:
     output: author/output.schema.json
     instructions: author/preamble.md
     capabilities: { git: read, pullRequest: none }   # edits its copy only; no push, no pull-request tool
+    repositories: { input: [repoUrl, rulePackRepo] }   # a run for a person (R-7, Sand S7): the repository and the rule pack only
     limits: { timeoutSeconds: 3600, maxTurns: 80, hints: 3 }
   # Apply (ADR-0018 amendment 2026-12-11): an on-behalf-of run that writes exactly the approved files on a new branch
   # under the agent's prefix, pushes it with the person's Git login and opens a draft pull request as the person. Sand
@@ -52,6 +53,7 @@ runPersonas:
     output: publish/output.schema.json
     instructions: publish/preamble.md
     capabilities: { git: push-branch, pullRequest: draft }   # branches under agent/footing/ only; draft PRs only
+    repositories: { input: [repoUrl] }   # a run for a person (R-7, Sand S7): the repository of the change only
     tools: { shell: true, web: false, mcp: [github] }       # the pull-request tool; Sand's Git for the push
     limits: { timeoutSeconds: 1800, maxTurns: 30, hints: 3 }
 grants:

@@ -22,6 +22,7 @@ git("init", "-q", "-b", "main");
 git("config", "user.name", "t");
 git("config", "user.email", "t@example.com");
 git("config", "commit.gpgsign", "false");
+git("config", "maintenance.auto", "false"); // a commit starts no `git maintenance` process
 writeFileSync(join(checkout, "AGENTS.md"), "# Agents\n\nBuild: `bun install`. Test: `bun test`.\n");
 writeFileSync(join(checkout, "package.json"), JSON.stringify({ name: "sample", scripts: { test: "bun test" } }));
 git("add", ".");
@@ -242,14 +243,15 @@ describe("footing propose <path> --practice", () => {
     expect(text).toContain("left out: README.md (not in proposalPaths)");
     expect(code).toBe(0);
     expect(turns[0]?.permissions.write).toBe(true);
-    expect(git("rev-parse", "HEAD")).toBe(head);
-    expect(git("status", "--porcelain")).toBe("");
+    // The checkout: still at HEAD on main, nothing changed (one git process: each costs 100 ms or more when busy).
+    expect(git("status", "--porcelain=v2", "--branch")).toBe(`# branch.oid ${head}\n# branch.head main`);
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
-    expect(git("rev-list", "--count", `${head}..footing/codeowners-abc123`)).toBe("1");
-    expect(git("show", "--name-only", "--format=%s", "footing/codeowners-abc123")).toBe(
-      "Add a CODEOWNERS file\n\n.github/CODEOWNERS",
-    );
-    expect(git("log", "-1", "--format=%b", "footing/codeowners-abc123")).toContain("Generated-by: footing-proposer");
+    // One commit on the branch: its subject, its trailer, its one file.
+    const commits = git("log", "--format=commit%n%s%n%b", "--name-only", `${head}..footing/codeowners-abc123`);
+    expect(commits.match(/^commit$/gm)).toHaveLength(1);
+    expect(commits).toStartWith("commit\nAdd a CODEOWNERS file\n");
+    expect(commits).toContain("Generated-by: footing-proposer");
+    expect(commits.split(/\n{2,}/).at(-1)).toBe(".github/CODEOWNERS");
     expect(readFileSync(join(out, "proposal.md"), "utf8")).toContain("- [ ] Name owners for the docs.");
     // --patch: the commit as `git format-patch`; an existing file is not overwritten.
     expect(readFileSync(patch, "utf8")).toContain("+* @contoso/platform");

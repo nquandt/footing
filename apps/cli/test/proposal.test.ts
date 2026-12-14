@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentRun } from "@footing/agent-run-contract";
 import type { Topic } from "@footing/rules";
+import { stagedModes } from "../src/local/commands.ts";
 import { runProgress } from "../src/local/progress.ts";
 import {
   allowedPaths,
@@ -18,6 +19,31 @@ const enc = (s: string) => new TextEncoder().encode(s);
 const tree = (entries: [string, string][]) =>
   new Map<string, TreeEntry>(entries.map(([path, mode]) => [path, { path, mode }]));
 const topic = (over: Partial<Topic>): Topic => ({ id: "agents-md", remedy: "draft", ...over }) as Topic;
+
+describe("the staged change", () => {
+  test("one `git diff --cached --raw -z`: each path with its new mode, a deleted file as 000000", async () => {
+    const calls: string[][] = [];
+    const raw = [
+      ":000000 100644 0000000 1111111 A",
+      ".github/CODEOWNERS",
+      ":100644 000000 2222222 0000000 D",
+      "README.md",
+      ":100644 120000 3333333 4444444 T",
+      "a path, with spaces\tand a tab",
+      "",
+    ].join("\0");
+    const modes = await stagedModes(async (cmd) => {
+      calls.push(cmd);
+      return { code: 0, stdout: raw, stderr: "" };
+    }, "/work/repo");
+    expect(calls).toEqual([["git", "diff", "--cached", "--raw", "--no-renames", "-z"]]);
+    expect([...modes]).toEqual([
+      [".github/CODEOWNERS", "100644"],
+      ["README.md", "000000"],
+      ["a path, with spaces\tand a tab", "120000"],
+    ]);
+  });
+});
 
 describe("proposalPaths", () => {
   test("a topic without the list has no proposal", () => {

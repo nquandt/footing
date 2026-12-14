@@ -5,9 +5,9 @@ Footing is a self-hosted repo health platform (inventory, assessment, guided imp
 
 ## Current state
 
-Proof of concept, 0.3 ([roadmap](docs/roadmap.md)): Bun workspaces monorepo with the inventory and assessment
-slice and the judge as an Agent Plane run. Runs on a laptop, or deployed to Azure Container Apps
-([docs/deploy.md](docs/deploy.md)).
+Early ([roadmap](docs/roadmap.md); the version is in [CHANGELOG.md](CHANGELOG.md)): Bun workspaces monorepo with
+the inventory and assessment slice, the judge and Drafts as Agent Plane runs, and the local `footing judge` and
+`footing propose`. Runs on a laptop, or deployed to Azure Container Apps ([docs/deploy.md](docs/deploy.md)).
 
 ```sh
 bun install                    # Bun 1.3+; workspaces use the isolated linker
@@ -16,7 +16,8 @@ bun run typecheck              # tsc --noEmit over one tsconfig (strict)
 bun run lint                   # biome check . && dependency-cruiser layer rules
 bun run format                 # biome check --write .
 bun test                       # all tests; no network (connectors use recorded/fake HTTP)
-bun run footing <cmd>          # CLI: discover | assess [<path>] | report  (apps/cli/src/main.ts)
+bun run footing <cmd>          # CLI: discover | assess [<path>] | report | judge | propose | doctor | login | update
+                               #   (apps/cli/src/main.ts)
 bun run server                 # API + web table on http://127.0.0.1:8080 (apps/server/src/main.ts)
 ```
 
@@ -29,9 +30,9 @@ Code layout (layers point down only; `.dependency-cruiser.cjs` enforces it):
   loader, check types, engine; `agent-judgment` reads judgments recorded before evaluation, never a model),
   `packages/agent-tasks` (the judge as an Agent Plane run: typed input only, outputs checked again, partial outputs,
   cache keys, pool, daily run cap, stale runs, the run webhook handler): domain, ports and `agent-run-contract` only.
-  The agent `footing`'s proposed registry files (persona `reader`) are in `docs/agents/footing`.
+  The agent `footing`'s proposed registry files (personas `reader`, `author` and `publish`) are in `docs/agents/footing`.
 - `packages/connectors/{github,azure-devops,local}`, `packages/adapters/{store-sqlite,queue-inprocess,
-  secrets-env,identity-dev,http-fetch,git-cli}`: ports + domain only. `bun:*` APIs only here and in apps.
+  secrets-env,identity-dev,identity-easyauth,http-fetch,git-cli}`: ports + domain only. `bun:*` APIs only here and in apps.
   `git-cli` spawns `git` (needed on `PATH`) for clone-based collect ([ADR-0019](docs/adr/0019-collect-content-from-a-clone.md)).
 - `packages/managed-identity`: Entra tokens from the Container Apps identity endpoint (no SDK), shared by
   adapters and connectors; imports ports only.

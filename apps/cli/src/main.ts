@@ -38,13 +38,14 @@ On this computer, with the GitHub Copilot CLI (no server, no cloud; any git chec
                                                 3 runs at once; Ctrl-C stops them all); prints the report with
                                                 the deterministic and judged checks; the results go to
                                                 ~/.footing/runs/<repo>/ (or --out <dir>) and the local store
-  footing propose <path> --practice <topic> [--notes <text>] [--patch <file>] [--push] [--pr]
+  footing propose <path> --practice <topic> [--notes <text>] [--patch <file>] [--push] [--pr] [--force]
                                                 let the author agent make the practice's change on a new
                                                 branch footing/<topic>-<id> (one commit, only the topic's
                                                 proposalPaths; your checkout is not touched); --patch also
                                                 writes it as a patch file; --push pushes it, --pr opens a
                                                 draft PR (gh); some practices need --notes (codeowners: the
-                                                default owner, e.g. --notes "Default owner: @org/team")
+                                                default owner, e.g. --notes "Default owner: @org/team");
+                                                --force: propose even when every check of the practice passes
   footing doctor [--live]                       check git, gh, the Copilot CLI and the docker runner
                                                 (--live: one test prompt)
   footing login [--runner docker [--host <url>]]

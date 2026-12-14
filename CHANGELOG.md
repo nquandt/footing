@@ -9,6 +9,25 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
   as the platform proposes for each product.
 - Dead code removed: `RUNNERS` (the CLI's runner list; `runnerName` checks the names itself), `SUGGESTION_STATES`,
   `SET_ASIDE_STATES` and `MeDto` had no reader.
+- Fix (Agent Plane 0.10): `GET /v1/version` requires Agent Plane `>=0.10.0` when Drafts run as the engineer
+  (`agent.propose.owner: on-behalf-of`, the default; a run for a person is in Agent Plane 0.10.0), else `>=0.8.0`.
+  A Draft that Sand refuses with `grant_required` or `policy_required` says what to do; `unsupported_feature` names
+  Agent Plane 0.10.0. The proposed registry file `docs/agents/footing/footing.yaml` gives `author` and `publish` their
+  `repositories` list, as the agents registry has it (Agent Plane refuses a run for a person without one).
+- Contract: the run error codes of a run for a person (`grant_required`, `login_required`, `policy_required`,
+  `forbidden`; Agent Plane 0.10.0) are in `RUN_ERROR_CODES`, `ERROR_CODES` and the spec's table.
+- Docs: README "Compatibility": what Footing needs from Agent Plane, Sand, Switchboard and Orchestra.
+- Docs: README, AGENTS.md, the architecture overview and the deploy guide match the code: no "proof of concept (0.3)"
+  status, Drafts and the local runs are built, the web app's lenses as the navigation has them, no stateless runner,
+  the CLI commands and adapters as they are. `footing --help` names `propose --force`; the unused `no-branch` flag
+  is removed from the local flags.
+- Fix: fewer git processes in `footing judge`, `footing propose` and the local connector, and none that blocks: the
+  local connector reads the branch, the head and the last commit with two git processes at once (was three, one at a
+  time, with `execFileSync`); `localRepo` uses three at once (was five, one at a time); propose reads the staged change
+  with one `git diff --cached --raw` (was two) and runs the diff and the index of HEAD at once. A judge test runs 11 git
+  processes (was 21), the author's propose test 22 (was 37). On a busy Windows computer a git process costs 100 ms to
+  1.5 s, so the tests of these commands passed their 5 s. The tests make their git history before they start and set
+  `maintenance.auto false`.
 
 ## 0.7.1
 
