@@ -84,6 +84,7 @@ Azure (container `artifacts`, managed identity).
 - The writer holds a renewable lease at `<path>/leader.lock`. At stop or handoff, the write gate waits for open
   transactions, records a database handover mark, runs `litestream sync -wait`, writes the handover record and releases
   the lease. A failed sync does not release it.
-- The first deploy from the old sidecar restores `footing.db` once into the new `footing-handoff` path. The old replica
-  remains untouched. Later restores and replication use the new path.
+- The first deploy from the old sidecar checks the 0.3 `generations/` layout and restores it with the pinned 0.3.13 binary
+  when the new path has no replica. It runs `PRAGMA integrity_check` before opening the writer; Litestream 0.5.18 then
+  replicates to the new path. The old replica remains untouched for manual cleanup after verification.
 - The server authenticates with `LITESTREAM_AZURE_ACCOUNT_KEY`; no storage role is added for database replication.

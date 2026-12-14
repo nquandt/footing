@@ -61,7 +61,8 @@ async function dockerfile(): Promise<string> {
     "FROM oven/bun:1.4.5",
     "RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*",
     "COPY --from=litestream /opt/litestream /opt/litestream",
-    "ENV PATH=/opt/litestream:$PATH LITESTREAM_VFS=/opt/litestream/litestream.so",
+    "COPY --from=litestream /opt/litestream-0.3 /opt/litestream-0.3",
+    "ENV PATH=/opt/litestream:$PATH LITESTREAM_VFS=/opt/litestream/litestream.so LITESTREAM_V3_BIN=/opt/litestream-0.3/litestream",
     "",
   ].join("\n");
 }
@@ -126,6 +127,8 @@ try {
     `FOOTING_DB_REPLICA_CONTAINER=${settings.container}`,
     "-e",
     `FOOTING_DB_REPLICA_PATH=${settings.path}`,
+    "-e",
+    `FOOTING_DB_REPLICA_LEGACY_PATH=${settings.path}/legacy`,
     "-e",
     `LITESTREAM_REPLICA_URL=${url}`,
     "-e",

@@ -130,10 +130,11 @@ needs Contributor of the group; the base deploy makes role assignments, so it ne
 ### Upgrade from the sidecar
 
 The first deploy removes the Litestream sidecar and restore init container. It keeps the old replica at `footing.db` and
-uses the new `footing-handoff` path. On the first start, the server restores the old copy into the new path if that path
-has no replica, then Litestream writes only to the new path. Keep the old path; the deploy does not delete it. The account
-key remains the credential, so no storage role change is needed. The old revision has no write gate or handover record;
-the handoff guarantee starts when the new server takes the lease.
+uses the new `footing-handoff` path. When the new path has no replica, the server checks the old 0.3 `generations/`
+layout, restores it with the pinned Litestream 0.3.13 binary and runs `PRAGMA integrity_check` before opening the writer.
+Litestream 0.5.18 then writes only to the new path. Keep the old path until the imported database is verified; the deploy
+does not delete it. The account key remains the credential, so no storage role change is needed. The old revision has no
+write gate or handover record; the handoff guarantee starts when the new server takes the lease.
 
 ## Identities
 

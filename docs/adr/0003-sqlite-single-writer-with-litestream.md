@@ -37,8 +37,9 @@ can also run more than one replica, and replicas can be moved between hosts at a
   replica restores. Acceptable for an internal read-mostly dashboard; revisit if it isn't.
 - Revisions use `activeRevisionsMode: Single`, one replica, and a Blob lease. The lease serializes handoff-aware writers;
   the old sidecar is not lease-aware during the first upgrade.
-- The first deployment from the sidecar restores the old `footing.db` replica into the new `footing-handoff` path once.
-  The old path stays in Blob Storage; new replication writes only to the new path.
+- On the first deployment from the sidecar, if the new path is empty, the server imports the old 0.3 `generations/` replica
+  with the pinned Litestream 0.3.13 binary and checks SQLite integrity before opening the writer. New Litestream 0.5.18
+  replication writes only to `footing-handoff`; the old path stays until an operator removes it after verification.
 - The server uses the storage account key as Litestream's credential. It needs no new storage role.
 - If load or HA needs grow, the `Store` port allows a move to Postgres (Azure Database for
   PostgreSQL) without touching domain, rules or connectors. Drizzle supports both.

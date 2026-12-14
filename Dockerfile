@@ -16,6 +16,14 @@ RUN base=https://github.com/benbjohnson/litestream/releases/download/v${LITESTRE
   && tar xzf program.tar.gz litestream \
   && tar xzf vfs.tar.gz litestream.so \
   && rm program.tar.gz vfs.tar.gz
+ARG LITESTREAM_V3_VERSION=0.3.13
+ARG LITESTREAM_V3_SHA256=eb75a3de5cab03875cdae9f5f539e6aedadd66607003d9b1e7a9077948818ba0
+RUN curl -fsSL -o legacy.tar.gz https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_V3_VERSION}/litestream-v${LITESTREAM_V3_VERSION}-linux-amd64.tar.gz \
+  && echo "${LITESTREAM_V3_SHA256}  legacy.tar.gz" | sha256sum -c - \
+  && mkdir -p /opt/litestream-0.3 \
+  && tar xzf legacy.tar.gz -C /opt/litestream-0.3 litestream \
+  && chmod 755 /opt/litestream-0.3/litestream \
+  && rm legacy.tar.gz
 
 FROM oven/bun:1.4.5 AS build
 WORKDIR /app
@@ -26,9 +34,10 @@ FROM oven/bun:1.4.5
 # git: assess collects repo content from a shallow clone (ADR-0019).
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=litestream /opt/litestream /opt/litestream
+COPY --from=litestream /opt/litestream-0.3 /opt/litestream-0.3
 WORKDIR /app
 # No config in the image: the deploy mounts the deployment's config file and sets FOOTING_CONFIG (docs/deploy.md#the-config).
-ENV NODE_ENV=production PATH=/opt/litestream:$PATH LITESTREAM_VFS=/opt/litestream/litestream.so
+ENV NODE_ENV=production PATH=/opt/litestream:$PATH LITESTREAM_VFS=/opt/litestream/litestream.so LITESTREAM_V3_BIN=/opt/litestream-0.3/litestream
 COPY --from=build /app ./
 # The exec bit: a build context sent from Windows (`bun scripts/deploy.ts --build local` there) has no file modes.
 RUN chmod 755 /app/deploy/entrypoint.sh && mkdir -p /data && chown bun:bun /data
