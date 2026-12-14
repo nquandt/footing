@@ -253,13 +253,19 @@ describe("footing propose <path> --practice", () => {
     expect(readFileSync(join(out, "proposal.md"), "utf8")).toContain("- [ ] Name owners for the docs.");
     // --patch: the commit as `git format-patch`; an existing file is not overwritten.
     expect(readFileSync(patch, "utf8")).toContain("+* @contoso/platform");
+  });
+
+  test("--patch: an existing file is not overwritten", async () => {
+    const patch = join(root, "existing.patch");
+    writeFileSync(patch, "keep me\n");
     const again = await cli(
       ["propose", checkout, "--practice", "codeowners", ...notes, "--patch", patch],
-      author,
+      reader,
       "x1",
     );
     expect(again.code).toBe(2);
     expect(again.text).toContain("the file exists");
+    expect(readFileSync(patch, "utf8")).toBe("keep me\n");
   });
 
   test("codeowners needs --notes that name the default owner", async () => {
