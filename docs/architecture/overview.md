@@ -2,13 +2,14 @@
 
 Status: **Proposed** · 2026-12-07
 
-> **Built so far (0.3.0).** This map is the target. Built today: `apps/server`, `apps/cli` and `apps/web` in one
+> **Built so far.** This map is the target. Built today: `apps/server`, `apps/cli` and `apps/web` in one
 > container app (one replica; the server runs `discover` and `assess` on a timer, no runner job or queue), SQLite with
-> Litestream, the connectors `github`, `azure-devops` and `local`, and the judge as a run of the agent `footing` on
-> Agent Plane (Sand, GitHub Copilot inference). Not built: `apps/runner`, `apps/agent-host`, `apps/agent-sandbox`,
-> `packages/agent-worker`, the deploy-events connector, the queue and Key Vault secret adapters, and the top-level
-> `agents/` and `skills/` folders; drafts (Propose) are planned as Agent Plane runs as well
-> ([build plan](../plans/phase-2-3-build-plan.md)). Deploy: [deploy](../deploy.md),
+> Litestream, the connectors `github`, `azure-devops` and `local`, the judge as a run of the agent `footing` on
+> Agent Plane (Sand, GitHub Copilot inference), Drafts as runs of the same agent for the engineer who starts them
+> (persona `author` drafts, persona `publish` opens the draft pull request), and the local runs of `footing judge` and
+> `footing propose` ([ADR-0022](../adr/0022-local-judge-and-propose.md)). Not built: `apps/runner`, `apps/agent-host`,
+> `apps/agent-sandbox`, `packages/agent-worker`, the deploy-events connector, the queue and Key Vault secret adapters,
+> and the top-level `agents/` and `skills/` folders ([build plan](../plans/phase-2-3-build-plan.md)). Deploy: [deploy](../deploy.md),
 > [ADR-0021](../adr/0021-poc-deploys-like-the-platform-products.md). `bun run dev` is the server with hot reload.
 
 Footing is a repo health platform: **See** (inventory), **Assess** (maturity + health), **Improve**

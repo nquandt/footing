@@ -5,6 +5,11 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Docs: README, AGENTS.md, the architecture overview and the deploy guide match the code: no "proof of concept (0.3)"
+  status, Drafts and the local runs are built, the web app's lenses as the navigation has them, no stateless runner,
+  the CLI commands and adapters as they are. `footing --help` names `propose --force`; the unused `no-branch` flag
+  is removed from the local flags.
+
 ## 0.7.1
 
 - POC images: `ghcr.io/nquandt/footing` in the GitHub Container Registry, not Azure Container Registry (ADR-0023).
