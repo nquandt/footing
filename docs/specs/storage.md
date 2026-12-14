@@ -22,7 +22,8 @@ export interface UnitOfWork {
 }
 ```
 
-Domain and rules code use only these interfaces. A Postgres adapter later implements the same port.
+Domain and rules code use only these interfaces. The store is SQLite only (decided 2026-12-14);
+no Postgres adapter is planned.
 
 ## SQLite settings
 

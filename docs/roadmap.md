@@ -108,5 +108,5 @@ change reached any repo.
 ## Phase 5+
 
 Levels 3–4, skills registry distribution, opt-in maintenance bot
-([sketch](specs/maintenance-bot.md)), project-level view, software-factory readiness. Postgres move only
-if SQLite limits are actually hit.
+([sketch](specs/maintenance-bot.md)), project-level view, software-factory readiness. SQLite only (decided
+2026-12-14): no move to Postgres.
