@@ -31,27 +31,37 @@ export function localRepoPath(absPath: string): string {
   return absPath.split(sep).join("/").replace(/^\/+/, "");
 }
 
-/** stdout of a git command, or null on a failure (`notRepo`: the folder is in no work tree). */
-function git(cwd: string, args: string[]): Promise<{ out: string | null; notRepo: boolean }> {
-  return new Promise((done) => {
+/**
+ * How the connector runs git in `cwd`: stdout (trimmed), or null on a failure (`notRepo`: the folder is in no work
+ * tree). The CLI passes its own: one answer per question in one command, and a fake with no process in tests.
+ */
+export type LocalGit = (cwd: string, args: string[]) => Promise<{ out: string | null; notRepo: boolean }>;
+
+/** git through `execFile`: no blocking call. */
+export const execGit: LocalGit = (cwd, args) =>
+  new Promise((done) => {
     execFile("git", args, { cwd, encoding: "utf8" }, (err, stdout, stderr) =>
       done(err ? { out: null, notRepo: /not a git repository/i.test(stderr) } : { out: stdout.trim(), notRepo: false }),
     );
   });
-}
+
+/** The connector's two questions about a checkout (the CLI's `localRepo` asks the same, so it answers them once). */
+export const GIT_INFO_ARGS = {
+  /** The top of the work tree, then HEAD's ref: refs/heads/<branch>, or HEAD when detached. */
+  top: ["rev-parse", "--show-toplevel", "--symbolic-full-name", "HEAD"],
+  /** HEAD's sha and commit date. */
+  last: ["log", "-1", "--format=%H %cI"],
+} as const;
 
 /**
  * Git info only when the directory is itself the top of a work tree (not a folder inside another repo). Two git
  * processes at once, and no blocking call: one git process costs 100 ms or more on a busy Windows computer.
  */
 async function gitInfo(
+  git: LocalGit,
   root: string,
 ): Promise<{ branch: string | null; headSha: string | null; lastCommitAt: string | null } | null> {
-  const [top, log] = await Promise.all([
-    // The top of the work tree, then HEAD's ref: refs/heads/<branch>, or HEAD when detached.
-    git(root, ["rev-parse", "--show-toplevel", "--symbolic-full-name", "HEAD"]),
-    git(root, ["log", "-1", "--format=%H %cI"]),
-  ]);
+  const [top, log] = await Promise.all([git(root, [...GIT_INFO_ARGS.top]), git(root, [...GIT_INFO_ARGS.last])]);
   if (top.notRepo) return null;
   // No commit yet: the top and the branch one at a time.
   const [dir, ref] = top.out ? top.out.split("\n") : [(await git(root, ["rev-parse", "--show-toplevel"])).out];
@@ -126,7 +136,7 @@ export function directoryFileSource(rootDir: string, opts: { tree?: TreeEntry[] 
   };
 }
 
-export function createLocalConnector(config: LocalConfig, ctx: ConnectorContext): Connector {
+export function createLocalConnector(config: LocalConfig, ctx: ConnectorContext, git: LocalGit = execGit): Connector {
   const root = resolve(config.path);
   const files = directoryFileSource(root);
 
@@ -141,7 +151,7 @@ export function createLocalConnector(config: LocalConfig, ctx: ConnectorContext)
     async *listRepositories(): AsyncIterable<RepoDescriptor> {
       const s = await stat(root);
       if (!s.isDirectory()) throw new Error(`not a directory: ${root}`);
-      const info = await gitInfo(root);
+      const info = await gitInfo(git, root);
       yield {
         externalId: root,
         name: basename(root),
@@ -165,7 +175,7 @@ export function createLocalConnector(config: LocalConfig, ctx: ConnectorContext)
     },
 
     async collectPlatformFacts(): Promise<FactInput[]> {
-      const info = await gitInfo(root);
+      const info = await gitInfo(git, root);
       const facts: FactInput[] = [
         { key: "repo.archived", value: false, confidence: "derived" },
         { key: "repo.disabled", value: false, confidence: "derived" },
@@ -183,12 +193,17 @@ export function createLocalConnector(config: LocalConfig, ctx: ConnectorContext)
   };
 }
 
-export const localConnector: ConnectorModule<LocalConfig> = {
-  kind: "local",
-  version: VERSION,
-  displayName: "Local checkout",
-  configSchema: LocalConfig,
-  capabilities: ["repos.list", "content.read"],
-  hostOf: () => LOCAL_HOST,
-  create: createLocalConnector,
-};
+/** The connector module, with `git` as its git (default: `execGit`). */
+export function localConnectorModule(git: LocalGit = execGit): ConnectorModule<LocalConfig> {
+  return {
+    kind: "local",
+    version: VERSION,
+    displayName: "Local checkout",
+    configSchema: LocalConfig,
+    capabilities: ["repos.list", "content.read"],
+    hostOf: () => LOCAL_HOST,
+    create: (config, ctx) => createLocalConnector(config, ctx, git),
+  };
+}
+
+export const localConnector: ConnectorModule<LocalConfig> = localConnectorModule();

@@ -1,12 +1,23 @@
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentRunClient } from "@footing/agent-run-contract";
 import type { JudgeService } from "@footing/agent-tasks";
 import { type LoadedConfig, loadConfig, resolvePath } from "@footing/config";
+import { execGit, type LocalGit, localConnectorModule } from "@footing/connector-local";
 import type { Connection } from "@footing/domain";
 import { gitCliClient } from "@footing/git-cli";
 import { budgetHttpClient, etagHttpClient, fetchHttpClient } from "@footing/http-fetch";
-import type { Clock, Connector, GitClient, HttpClient, Logger, SecretStore, Store } from "@footing/ports";
+import type {
+  Clock,
+  Connector,
+  ConnectorModule,
+  GitClient,
+  HttpClient,
+  Logger,
+  SecretStore,
+  Store,
+} from "@footing/ports";
 import { systemClock } from "@footing/ports";
 import type { RulePack } from "@footing/rules";
 import { envSecretStore } from "@footing/secrets-env";
@@ -31,6 +42,26 @@ export interface Runtime {
   connectionHttp(connectionId: string): HttpClient;
   /** The judge of `agent` (one per process: its pool and run cap are shared by every repo assessed). */
   judge(): Promise<JudgeService>;
+  /** The connector modules by kind; `local` asks git each question once in this runtime (one command). */
+  connectorModules: Record<string, ConnectorModule<unknown>>;
+}
+
+/**
+ * One answer per git question (folder and arguments) for the life of a runtime, that is one command: discover and
+ * collect of a checkout ask the same, and `judge` and `propose` asked it already (one git process costs 100 ms or
+ * more on a busy Windows computer).
+ */
+export function onceGit(git: LocalGit): LocalGit {
+  const answers = new Map<string, ReturnType<LocalGit>>();
+  return (cwd, args) => {
+    const key = [resolve(cwd), ...args].join("\0");
+    let answer = answers.get(key);
+    if (!answer) {
+      answer = git(cwd, args);
+      answers.set(key, answer);
+    }
+    return answer;
+  };
 }
 
 export function consoleLogger(verbose: boolean): Logger {
@@ -52,9 +83,11 @@ export function createRuntime(opts: {
    * `agentRunClient` replaces the client of `agent.client` (tests: the agent-run fake); `sleep` is the judge's wait
    * between polls (tests: a manual clock's sleep).
    */
-  overrides?: Partial<Omit<Runtime, "loaded" | "store" | "connectionHttp" | "judge">> & {
+  overrides?: Partial<Omit<Runtime, "loaded" | "store" | "connectionHttp" | "judge" | "connectorModules">> & {
     agentRunClient?: AgentRunClient | null;
     sleep?: (ms: number) => Promise<void>;
+    /** The local connector's git (tests: a fake; `judge`, `propose`: the one `localRepo` asked, with its answers). */
+    localGit?: LocalGit;
   };
 }): Runtime {
   const loaded = loadConfig({ path: opts.configPath });
@@ -77,6 +110,10 @@ export function createRuntime(opts: {
     clock,
     log,
     out: opts.overrides?.out ?? ((line) => process.stdout.write(`${line}\n`)),
+    connectorModules: {
+      ...connectorModules,
+      local: localConnectorModule(opts.overrides?.localGit ?? onceGit(execGit)) as ConnectorModule<unknown>,
+    },
     judge() {
       const sleep = opts.overrides?.sleep;
       judge ??= (
@@ -120,7 +157,7 @@ export async function loadPacks(rt: Runtime): Promise<RulePack[]> {
 
 /** `http` defaults to the connection's budgeted client; collect passes a per-job counting wrapper of it. */
 export function createConnector(rt: Runtime, connection: Connection, http?: HttpClient): Connector {
-  const module = connectorModules[connection.kind];
+  const module = rt.connectorModules[connection.kind];
   if (!module) throw new Error(`connection ${connection.id}: unknown connector kind "${connection.kind}"`);
   const parsed = module.configSchema.safeParse(connection.config);
   if (!parsed.success) {
