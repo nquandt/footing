@@ -2,7 +2,7 @@
 # Build: docker build -t footing .
 # Run:   docker run -p 8080:8080 -e NODE_ENV=development -e FOOTING_IDENTITY__KIND=dev -v <dir>:/data \
 #          -v <config dir>:/etc/footing -e FOOTING_CONFIG=/etc/footing/footing.config.yaml footing
-FROM litestream/litestream:0.3.13 AS litestream
+FROM litestream/litestream:0.5.20 AS litestream
 
 FROM oven/bun:1.4.5 AS build
 WORKDIR /app
