@@ -472,6 +472,6 @@ these settings Footing deploys and runs as before and does not show on the dashb
 
 ## Not yet
 
-- The agent host and runner jobs (ADR-0009's later phases); the propose/apply flow is a prototype on fake data.
+- The agent host and runner jobs (ADR-0009's later phases).
 - Litestream with the managed identity: Litestream 0.3.13 reads Blob storage with the account key (the app's secret
   `storage-key`), replica URL `abs://<account>@litestream/footing.db`. Litestream 0.5 can use the identity.
