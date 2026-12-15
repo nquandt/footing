@@ -5,6 +5,10 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.10.1
+
+- The deploy takes `store.url` also from the environment variable `FOOTING_STORE_URL` when the profile has no `store`; the POC workflow passes the secret `FOOTING_STORE_URL` (docs/deploy.md, "The sqliteless store").
+
 ## 0.10.0
 
 ### Added

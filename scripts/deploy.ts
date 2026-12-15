@@ -285,7 +285,10 @@ export function resolveProfile(input: {
   if (input.flags?.azureDevOpsIdentity) profile.azureDevOpsIdentityId = input.flags.azureDevOpsIdentity.trim();
   profile.azureDevOpsIdentityId = profile.azureDevOpsIdentityId.replace(/\/+$/, "");
   profile.agentPlaneIdentityId = profile.agentPlaneIdentityId.replace(/\/+$/, "");
-  const store = storeSettings(fromProfile.store);
+  // The URL can come from FOOTING_STORE_URL (a secret of the deploy workflow), as agentPlaneUrl from its variable: a
+  // public profile then does not name the host of the database. The profile field wins.
+  const envUrl = input.env.FOOTING_STORE_URL?.trim();
+  const store = storeSettings(fromProfile.store ?? (envUrl ? { url: envUrl } : undefined));
   if (store) profile.store = store;
   return profile;
 }
