@@ -161,20 +161,31 @@ describe("github connector: GitHub App auth", () => {
       `POST ${API}/app/installations/42/access_tokens`,
       `GET ${API}/users/nquandt`,
     ]);
-    expect(JSON.parse(http.requests[1]?.body ?? "{}")).toEqual({ permissions: { contents: "read", metadata: "read", pull_requests: "read" } });
+    expect(JSON.parse(http.requests[1]?.body ?? "{}")).toEqual({
+      permissions: { contents: "read", metadata: "read", pull_requests: "read" },
+    });
     expect(http.requests[2]?.headers.authorization).toBe("Bearer ghs_1");
   });
 
   test("installation: an App without Pull requests (422) gets a token for Contents and Metadata only", async () => {
-    const { make, http } = setup({ user: "nquandt", auth: APP }, {
-      signer: fakeSigner(),
-      extraRoutes: [{
-        match: `POST ${API}/app/installations/42/access_tokens`,
-        respond: (req) => JSON.parse(req.body ?? "{}").permissions?.pull_requests
-          ? json({ message: "The permissions requested are not granted to this installation." }, { status: 422 })
-          : json({ token: "ghs_narrow", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 }),
-      }],
-    });
+    const { make, http } = setup(
+      { user: "nquandt", auth: APP },
+      {
+        signer: fakeSigner(),
+        extraRoutes: [
+          {
+            match: `POST ${API}/app/installations/42/access_tokens`,
+            respond: (req) =>
+              JSON.parse(req.body ?? "{}").permissions?.pull_requests
+                ? json({ message: "The permissions requested are not granted to this installation." }, { status: 422 })
+                : json(
+                    { token: "ghs_narrow", expires_at: new Date(Date.now() + 3_600_000).toISOString() },
+                    { status: 201 },
+                  ),
+          },
+        ],
+      },
+    );
     const [ns] = await all(make().discoverNamespaces());
     expect(ns?.path).toBe("nquandt");
     const asks = http.requests.filter((r) => r.url.endsWith("/access_tokens")).map((r) => JSON.parse(r.body ?? "{}"));

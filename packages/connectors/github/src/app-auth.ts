@@ -230,7 +230,9 @@ async function requestToken(source: AppTokenSource, ctx: ConnectorContext): Prom
   // for: then ask again without it, so that an App with Contents and Metadata only still reads the repositories (its
   // pull request reads get 403, docs/deploy.md "GitHub App").
   const tokenPath = `/app/installations/${encodeURIComponent(installationId)}/access_tokens`;
-  let res = await call("POST", tokenPath, { permissions: { contents: "read", metadata: "read", pull_requests: "read" } });
+  let res = await call("POST", tokenPath, {
+    permissions: { contents: "read", metadata: "read", pull_requests: "read" },
+  });
   if (res.status === 422) res = await call("POST", tokenPath, { permissions: { contents: "read", metadata: "read" } });
   const answer = (await res.json().catch(() => ({}))) as { token?: unknown; expires_at?: unknown };
   const expiresAt = typeof answer.expires_at === "string" ? Date.parse(answer.expires_at) : Number.NaN;
