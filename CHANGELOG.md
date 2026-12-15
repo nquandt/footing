@@ -5,6 +5,15 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.9.0
+
+### Changed
+
+- Store: the Litestream 0.3.13 sidecar is gone. The server uses the store handoff library of Sand and Orchestra
+  (Litestream 0.5.18, a Blob lease for one writer, a write gate, the last sync at a stop, a handover record). A
+  restart no longer loses the writes after the last sync. Tested on real Azure Blob Storage
+  (`scripts/handoff-litestream.ts`).
+
 ### Upgrade
 
 - The server replaces the Litestream sidecar with the handoff library. On the first deploy, the server imports the old
