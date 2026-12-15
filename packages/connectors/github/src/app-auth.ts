@@ -225,10 +225,15 @@ async function requestToken(source: AppTokenSource, ctx: ConnectorContext): Prom
     }
     installationId = String(found.id);
   }
-  // Ask for read access only, whatever else the App may have been given.
-  const res = await call("POST", `/app/installations/${encodeURIComponent(installationId)}/access_tokens`, {
-    permissions: { contents: "read", metadata: "read" },
+  // Ask for read access only, whatever else the App may have been given. Pull requests: read is for the state of
+  // Footing's draft pull requests. GitHub refuses the whole request (422) when the App lacks a permission that is asked
+  // for: then ask again without it, so that an App with Contents and Metadata only still reads the repositories (its
+  // pull request reads get 403, docs/deploy.md "GitHub App").
+  const tokenPath = `/app/installations/${encodeURIComponent(installationId)}/access_tokens`;
+  let res = await call("POST", tokenPath, {
+    permissions: { contents: "read", metadata: "read", pull_requests: "read" },
   });
+  if (res.status === 422) res = await call("POST", tokenPath, { permissions: { contents: "read", metadata: "read" } });
   const answer = (await res.json().catch(() => ({}))) as { token?: unknown; expires_at?: unknown };
   const expiresAt = typeof answer.expires_at === "string" ? Date.parse(answer.expires_at) : Number.NaN;
   if (!res.ok || typeof answer.token !== "string" || !answer.token || Number.isNaN(expiresAt)) {
