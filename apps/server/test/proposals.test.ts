@@ -95,6 +95,7 @@ function memoryRepo(base: Record<string, string> = { "README.md": README }) {
       })),
     );
   }
+  const pullReads = { count: 0, refuse: false };
   const access: RepoAccess = {
     tree,
     async read(ref, path) {
@@ -102,12 +103,15 @@ function memoryRepo(base: Record<string, string> = { "README.md": README }) {
       return text === undefined ? null : new TextEncoder().encode(text);
     },
     async pullState(n) {
+      pullReads.count++;
+      if (pullReads.refuse) throw new Error("GitHub 403 for GET /pulls: Resource not accessible by integration");
       return pulls.get(n) ?? null;
     },
   };
   return {
     access,
     pulls,
+    pullReads,
     /** A new commit on top of the base: `files` replace or add. */
     commit(id: string, files: Record<string, string>, onMain = false) {
       const next = new Map(commits.get(BASE));
@@ -801,6 +805,29 @@ describe("drafts: apply and the pull request", () => {
     expect(p.status).toBe("merged");
     sug = await s.suggestion();
     expect(sug?.state).toBe("done");
+  });
+
+  test("a refused pull request read waits prPollMinutes before the next read", async () => {
+    const s = await setup();
+    const { body } = await s.start();
+    await s.settle();
+    await s.act(body.id, "apply");
+    await s.settle();
+    s.repo.pulls.set(7, "merged");
+    s.repo.pullReads.refuse = true;
+    s.clock.advance(15 * 60_000);
+    const before = s.repo.pullReads.count;
+    await s.service.tick();
+    expect(s.repo.pullReads.count).toBe(before + 1);
+    await s.service.tick(); // within prPollMinutes of the failure: not read again
+    await s.service.tick();
+    expect(s.repo.pullReads.count).toBe(before + 1);
+    expect((await s.get(body.id)).body.status).toBe("pr_open");
+    s.repo.pullReads.refuse = false;
+    s.clock.advance(15 * 60_000);
+    await s.service.tick();
+    expect(s.repo.pullReads.count).toBe(before + 2);
+    expect((await s.get(body.id)).body.status).toBe("merged");
   });
 
   test("a closed PR declines the suggestion", async () => {

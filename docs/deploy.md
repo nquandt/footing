@@ -269,7 +269,8 @@ Setup, once (an owner of the subscription; on github.com an owner of `<owner>`):
    `<kv>` (RBAC, standard, purge protection, soft delete 7 days) and gives `footing-id` "Key Vault Crypto User" on it.
 2. **The App.** On `https://github.com/organizations/<owner>/settings/apps/new` (an organization) or
    <https://github.com/settings/apps/new> (a personal account): name `<app name>`, homepage `<homepage>`, Webhook
-   "Active" cleared, repository permissions Contents: Read-only and Metadata: Read-only (nothing else), installable
+   "Active" cleared, repository permissions Contents: Read-only, Metadata: Read-only and Pull requests: Read-only (Footing reads the
+   state of its draft pull requests; without it each read gets a 403) (nothing else), installable
    "Only on this account". Note the App ID.
 3. **Private key.** On the App's page, "Generate a private key"; the browser downloads a `.pem`.
 4. **Import the key, not exportable.** The vault is in RBAC mode: give yourself the right to import first (it can
