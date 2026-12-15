@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI_FILES, CliManifest } from "@footing/api-contract";
 import type { IdentityProvider, Principal } from "@footing/ports";
-import { openSqliteStore } from "@footing/store-sqlite";
+import { openTestStore } from "../../../test/test-store.ts";
 import { createApp } from "../src/app.ts";
 import {
   blobCliStore,
@@ -64,7 +64,7 @@ function appWith(opts: { roles?: Principal["roles"] | null; store?: CliStore | n
   const store = opts.store === undefined ? memoryStore(RELEASE) : opts.store;
   const tickets = cliTickets(new Uint8Array(32).fill(7));
   const app = createApp({
-    store: openSqliteStore(":memory:"),
+    store: openTestStore(),
     identity: as(opts.roles === undefined ? ["viewer"] : opts.roles),
     cli: store,
     cliTickets: tickets,
@@ -106,7 +106,7 @@ describe("who may read the CLI release", () => {
   test("a latest.json that is not a manifest is an error, not a release", async () => {
     let logged = "";
     const app = createApp({
-      store: openSqliteStore(":memory:"),
+      store: openTestStore(),
       identity: as(["viewer"]),
       cli: memoryStore({ "latest.json": JSON.stringify({ ...MANIFEST, version: "../x" }) }),
       logError: (_m, d) => {
@@ -219,7 +219,7 @@ describe("download tickets", () => {
     expect((await anonymous.request("/cli/download?ticket=x.y")).status).toBe(401);
     // Another process (another key) does not accept it.
     const otherKey = createApp({
-      store: openSqliteStore(":memory:"),
+      store: openTestStore(),
       identity: as(null),
       cli: memoryStore(RELEASE),
       cliTickets: cliTickets(new Uint8Array(32).fill(8)),

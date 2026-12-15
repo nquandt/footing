@@ -12,7 +12,7 @@ deployment keeps (best outside this repository). The image holds no deployment's
 | The deployment's values | a [profile](#the-profile) (JSON) and a [Footing config](#the-config) (YAML) |
 | Build and deploy by hand | `bun scripts/deploy.ts --profile <file> --build local`: Docker buildx builds the image here and pushes it to `ghcr.io/nquandt/footing` (after `docker login ghcr.io`), then the deploy runs. No CI needed |
 | The POC | [`deploy/poc/`](../deploy/poc): its profile and config, an example for others. Its workflow [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) deploys a tag `v*` ([The POC](#the-poc)) |
-| Checks | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): `bun run check` and a Bicep compile |
+| Checks | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): `bun run check` and a Bicep compile; the job `test-sqliteless` runs the tests again on a sqliteless server |
 | The CLI | standalone `footing` programs in the storage account's private container `cli`, served by the web app's "Install the CLI" page ([The CLI release](#the-cli-release)); never in the image |
 
 ## What a deployment needs
@@ -35,6 +35,7 @@ first deploy), `<suffix>` the first 8 hex of `sha256("<sub>/<rg>")` (the script 
 | Azure DevOps identity | the shared Basic managed identity ([Azure DevOps](#azure-devops-with-a-managed-identity)); empty: `footing-id` | `azureDevOpsIdentityId`, a resource ID (`FOOTING_AZURE_DEVOPS_IDENTITY_ID`, flag `--azure-devops-identity`) | an `azure-devops` connection with `auth: { type: managed-identity }` |
 | Webhook callers | the client ID of Agent Plane's managed identity, only with run webhooks ([Run webhooks](#run-webhooks-from-agent-plane)) | `webhookCallerClientIds` (`FOOTING_WEBHOOK_CALLER_CLIENT_IDS`) | `agent.judge.callback.allowedCallers` |
 | GitHub token (fallback) | a secret: only while there is no App | environment `GITHUB_READ_TOKEN`, never in a profile | `credentialRef: env:GITHUB_TOKEN`, `fallbackToPat: true` |
+| The store (optional) | a sqliteless database ([The sqliteless store](#the-sqliteless-store)); absent: the SQLite file with Litestream | `store: { "url": "https://<host>/<db>/" }`; its token only from the environment `FOOTING_DB_TOKEN`, never in a profile | |
 
 ## The profile
 
@@ -82,6 +83,52 @@ For the POC, `agent.client.auth.clientId` uses ordered `env:` refs: `FOOTING_AGE
 `FOOTING_ID_CLIENT_ID`. Existing config files that refer only to `env:FOOTING_ID_CLIENT_ID` keep their current behavior.
 
 To run the image elsewhere, mount a config and set `FOOTING_CONFIG` (see the [`Dockerfile`](../Dockerfile)).
+
+## The sqliteless store
+
+By default the app keeps its SQLite file on the replica's disk (an EmptyDir) and Litestream copies it to the storage
+account (the handoff, [storage](specs/storage.md#backup-and-restore)). A deployment can instead keep the database in
+a [sqliteless](https://github.com/nquandt/sqliteless) service (platform ADR 0017): the app then talks to it over Hrana
+(HTTP) and has no file, no Litestream and no disk. Add to the profile:
+
+```json
+"store": { "url": "https://<sqliteless host>/footing/" }
+```
+
+- `store.url` is HTTPS with no credentials, query or fragment, and its path names the database and ends with `/`.
+  Any other field of `store` is refused; a `token` (or `authToken`) field is refused: the token is a secret.
+- The token (the bearer token of that database) comes only from the environment variable `FOOTING_DB_TOKEN` of the
+  deploy. With `store` and no `FOOTING_DB_TOKEN` the deploy stops before any change, with exit code 2. The POC's
+  workflow passes the secret `FOOTING_DB_TOKEN` of its environment to the Deploy step only.
+- The template then gives the app the secret `footing-db-token`, `FOOTING_DB_URL` (the URL) and `FOOTING_DB_TOKEN`
+  (a reference to that secret). It sets no `FOOTING_DB_REPLICA_*` and no `LITESTREAM_*` variable, keeps no `storage-key`
+  secret, and mounts no `data` volume. Still exactly one replica: the schedule, the proposal poller and the write queue
+  of the store live in the server process.
+- The storage account stays: the [CLI release](#the-cli-release) is there, and so is the Litestream copy, for a
+  rollback. The base deploy does not change.
+- A profile without `store` deploys as before: the same parameters, byte for byte (`scripts/deploy.test.ts`).
+
+The server refuses to start with `FOOTING_DB_URL` and any setting of the file store (`FOOTING_STORE__PATH`,
+`FOOTING_DB_REPLICA_*`, `LITESTREAM_REPLICA_URL`). It applies the migrations at start, as with the file. When the
+service cannot be reached for a moment (a restart, a cold start: a reset connection or a 502, 503 or 504), a request
+gets 503 with `Retry-After: 1`. To run the image with sqliteless elsewhere, set the two variables and no volume.
+
+### Move a deployment to sqliteless
+
+1. Stop Footing, so that nothing writes: deactivate the app's active revision. The writer does its last sync to Blob
+   Storage at the stop and releases the lease.
+2. Get the current database: `litestream restore -o footing.db abs://footingst<suffix>@litestream/footing-handoff`
+   (Litestream 0.5, with `LITESTREAM_AZURE_ACCOUNT_KEY` set to a key of the storage account).
+3. Import it into the Footing database of sqliteless with `warden import` (the sqliteless README has the arguments).
+   The `schema_migrations` table comes with it, so the server applies only newer migrations.
+4. Set the secret `FOOTING_DB_TOKEN` in the environment of the deploy (the POC: the `poc` environment of the
+   repository), and add `"store": { "url": "https://<host>/footing/" }` to the profile.
+5. Deploy (the release workflow, or `FOOTING_DB_TOKEN=... bun scripts/deploy.ts --profile <profile>`). The start line
+   says `store: sqliteless https://<host>/footing/`; check `GET /healthz` and the inventory.
+
+To go back: remove `store` from the profile and deploy. The file store then restores its last copy from Blob Storage
+(the one of step 1): the writes made on sqliteless are not in it. To keep them, restore the sqliteless database to a
+file first and import it in place of the Litestream copy, or accept their loss.
 
 ## First setup
 

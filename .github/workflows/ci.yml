@@ -23,3 +23,44 @@ jobs:
         run: |
           az bicep install --only-show-errors
           az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  # The same tests on the sqliteless store (docs/specs/storage.md#the-sqliteless-store): the store, server and CLI tests
+  # that open a store with test/test-store.ts run on a sqliteless server in open mode (no token) over Azurite; the
+  # rest run as in "check". The image is pinned to a commit of nquandt/sqliteless.
+  test-sqliteless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite
+        env:
+          AZURITE_SKIP_API_VERSION_CHECK: "true"
+      sqliteless:
+        image: ghcr.io/nquandt/sqliteless:sha-f455684
+        ports:
+          - 7775:7775
+        env:
+          # Azurite's well-known development account (not a secret).
+          AZURE_STORAGE_ACCOUNT: devstoreaccount1
+          AZURE_STORAGE_KEY: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+          AZURE_BLOB_ENDPOINT: http://azurite:10000/devstoreaccount1
+          WARDEN_CONTAINER: sqliteless
+          WARDEN_PREFIX: db/local/app
+          SQLITELESS_DB: app
+          SQLITELESS_OPEN: "true"
+    env:
+      FOOTING_TEST_SQLITELESS_URL: http://localhost:7775/app/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      # The service starts with the job; its port answers once the database is open.
+      - name: Wait for sqliteless
+        run: >-
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors --output /dev/null
+          "${FOOTING_TEST_SQLITELESS_URL}v2"
+      - run: bun test

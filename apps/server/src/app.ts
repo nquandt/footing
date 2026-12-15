@@ -20,6 +20,7 @@ import type { RepoClaim } from "@footing/domain";
 import { UnavailableError } from "@footing/handoff";
 import type { CollectJobRecord, IdentityProvider, InventoryRow, Principal, Store } from "@footing/ports";
 import type { RulePack, Topic } from "@footing/rules";
+import { StoreUnavailableError } from "@footing/store-libsql";
 import { Hono } from "hono";
 import { type CliStore, type CliTickets, cliRoutes, cliTickets } from "./cli-release.ts";
 import type { OwnershipService } from "./ownership.ts";
@@ -581,7 +582,7 @@ export function createApp(deps: AppDeps) {
   const requestId = deps.requestId ?? (() => crypto.randomUUID());
   app.onError((err, c) => {
     const id = requestId();
-    if (err instanceof UnavailableError) {
+    if (err instanceof UnavailableError || err instanceof StoreUnavailableError) {
       return new Response(
         JSON.stringify({ type: "about:blank", title: "Service Unavailable", status: 503, detail: err.message }),
         {

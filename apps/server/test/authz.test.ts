@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { devIdentityProvider } from "@footing/identity-dev";
 import { easyAuthIdentityProvider } from "@footing/identity-easyauth";
 import type { IdentityProvider, Principal, Store } from "@footing/ports";
-import { openSqliteStore } from "@footing/store-sqlite";
+import { openTestStore } from "../../../test/test-store.ts";
 import { createApp, readTextWithin } from "../src/app.ts";
 
 // Security behaviour of the HTTP API: who may call what, what an error tells the client, and the webhook body limit.
@@ -32,7 +32,7 @@ const ADMIN_ROUTES = ["/api/v1/admin/connections", "/api/v1/admin/jobs", "/api/v
 describe("admin endpoints need the admin role", () => {
   for (const path of ADMIN_ROUTES) {
     test(`GET ${path}: 403 for a contributor, 200 for an admin`, async () => {
-      const store = openSqliteStore(":memory:");
+      const store = openTestStore();
       const contributor = await createApp({ store, identity: fixed(["viewer", "contributor"]) }).request(path);
       expect(contributor.status).toBe(403);
       expect(((await contributor.json()) as { detail: string }).detail).toBe("admins only");
@@ -43,7 +43,7 @@ describe("admin endpoints need the admin role", () => {
   }
 
   test("a dev mock user without admin is refused; the default dev user is an admin", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const identity = devIdentityProvider({}, {}, [{ userId: "ada", displayName: "Ada", teams: [] }]);
     const app = createApp({ store, identity });
     const ada = { headers: { cookie: "footing_dev_user=ada" } };
@@ -57,7 +57,7 @@ describe("admin endpoints need the admin role", () => {
 
 describe("the person API behind Easy Auth", () => {
   const app = (opts: Parameters<typeof easyAuthIdentityProvider>[0] = {}) =>
-    createApp({ store: openSqliteStore(":memory:"), identity: easyAuthIdentityProvider(opts) });
+    createApp({ store: openTestStore(), identity: easyAuthIdentityProvider(opts) });
 
   test("no principal is 401; signed in with no role is 403", async () => {
     expect((await app().request("/api/v1/repos")).status).toBe(401);
@@ -94,7 +94,7 @@ describe("the person API behind Easy Auth", () => {
 
 describe("errors", () => {
   test("a 500 carries a request id, never the error; the log gets the details under that id", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const broken: Store = {
       ...store,
       read: {
@@ -167,7 +167,7 @@ describe("the webhook body limit is enforced while reading", () => {
 
   test("/hooks/agent-runs answers 413 to an endless body and never calls the handler", async () => {
     let calls = 0;
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const app = createApp({
       store,
       identity: fixed([]),

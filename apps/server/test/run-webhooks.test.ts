@@ -4,7 +4,7 @@ import { fakeAgentRunClient, manualClock } from "@footing/agent-run-fake";
 import { handleRunWebhook } from "@footing/agent-tasks";
 import type { IdentityProvider, RunSignal } from "@footing/ports";
 import { silentLogger } from "@footing/ports";
-import { openSqliteStore } from "@footing/store-sqlite";
+import { openTestStore } from "../../../test/test-store.ts";
 import { createApp } from "../src/app.ts";
 import { webhookCaller } from "../src/webhook-caller.ts";
 
@@ -56,7 +56,7 @@ async function hostWithRun(clock: ReturnType<typeof manualClock>) {
 
 test("the hook (Easy Auth and a secret): signed deliveries from Agent Plane keep a signal once; others are refused", async () => {
   const clock = manualClock("2026-12-09T12:00:00.000Z");
-  const store = openSqliteStore(":memory:");
+  const store = openTestStore();
   const { host, run } = await hostWithRun(clock);
   const signals = {
     seen: (id: string) => store.tx((u) => u.runSignals.seen(id)),
@@ -123,7 +123,7 @@ test("the hook (Easy Auth and a secret): signed deliveries from Agent Plane keep
 
 test("no secret: Easy Auth's principal alone authenticates the hook", async () => {
   const clock = manualClock("2026-12-09T12:00:00.000Z");
-  const store = openSqliteStore(":memory:");
+  const store = openTestStore();
   const { host, run } = await hostWithRun(clock);
   const signals = {
     seen: (id: string) => store.tx((u) => u.runSignals.seen(id)),

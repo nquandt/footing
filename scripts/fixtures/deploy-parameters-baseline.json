@@ -1,0 +1,144 @@
+{
+  "app": {
+    "location": {
+      "value": "westeurope"
+    },
+    "storageName": {
+      "value": "footingstabc"
+    },
+    "deployBase": {
+      "value": false
+    },
+    "deployApp": {
+      "value": true
+    },
+    "imageTag": {
+      "value": "v0.9.0"
+    },
+    "tenantId": {
+      "value": "t-1"
+    },
+    "clientId": {
+      "value": "c-1"
+    },
+    "admins": {
+      "value": "[\"0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b\"]"
+    },
+    "githubToken": {
+      "value": "tok"
+    },
+    "keyVaultName": {
+      "value": "footingkvabc"
+    },
+    "deployKeyVault": {
+      "value": false
+    },
+    "githubAppId": {
+      "value": "123456"
+    },
+    "githubAppKeyId": {
+      "value": "https://footingkvabc.vault.azure.net/keys/footing-reader/0123456789abcdef0123456789abcdef"
+    },
+    "githubAppInstallationId": {
+      "value": "42"
+    },
+    "azureDevOpsIdentityId": {
+      "value": "/subscriptions/0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b/resourceGroups/rg-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/team-ado-reader"
+    },
+    "agentPlaneIdentityId": {
+      "value": "/subscriptions/0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b/resourceGroups/rg-shared/providers/Microsoft.ManagedIdentity/userAssignedIdentities/footing-agentplane-id"
+    },
+    "webhookCallerClientIds": {
+      "value": ["0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"]
+    },
+    "footingConfig": {
+      "value": "identity: { kind: easyauth }\n"
+    },
+    "footingConfigSha256": {
+      "value": "abc"
+    },
+    "agentPlaneUrl": {
+      "value": "https://ap.example.com"
+    },
+    "platformStatusKey": {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "platformDashboardIds": {
+      "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "cliUploaderPrincipalId": {
+      "value": ""
+    }
+  },
+  "base": {
+    "location": {
+      "value": "westeurope"
+    },
+    "storageName": {
+      "value": "footingstabc"
+    },
+    "deployBase": {
+      "value": true
+    },
+    "deployApp": {
+      "value": false
+    },
+    "imageTag": {
+      "value": "v0.9.0"
+    },
+    "tenantId": {
+      "value": "t-1"
+    },
+    "clientId": {
+      "value": "c-1"
+    },
+    "admins": {
+      "value": "[\"0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b\"]"
+    },
+    "githubToken": {
+      "value": ""
+    },
+    "keyVaultName": {
+      "value": "footingkvabc"
+    },
+    "deployKeyVault": {
+      "value": true
+    },
+    "githubAppId": {
+      "value": ""
+    },
+    "githubAppKeyId": {
+      "value": ""
+    },
+    "githubAppInstallationId": {
+      "value": ""
+    },
+    "azureDevOpsIdentityId": {
+      "value": ""
+    },
+    "agentPlaneIdentityId": {
+      "value": ""
+    },
+    "webhookCallerClientIds": {
+      "value": []
+    },
+    "footingConfig": {
+      "value": ""
+    },
+    "footingConfigSha256": {
+      "value": ""
+    },
+    "agentPlaneUrl": {
+      "value": ""
+    },
+    "platformStatusKey": {
+      "value": ""
+    },
+    "platformDashboardIds": {
+      "value": ""
+    },
+    "cliUploaderPrincipalId": {
+      "value": "0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+    }
+  }
+}

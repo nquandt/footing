@@ -16,7 +16,7 @@ import { type Fact, newId, type RepoClaim } from "@footing/domain";
 import { devIdentityProvider } from "@footing/identity-dev";
 import type { PullRequestState, Store, TreeEntry } from "@footing/ports";
 import { ENGINE_VERSION, evaluatePack, gitBlobSha, loadRulePackDir, recordSuggestions } from "@footing/rules";
-import { openSqliteStore } from "@footing/store-sqlite";
+import { openTestStore } from "../../../test/test-store.ts";
 import { createApp } from "../src/app.ts";
 import { createOwnershipService } from "../src/ownership.ts";
 import { createProposalService, type ProposeSettings, type RepoAccess } from "../src/proposal-service.ts";
@@ -119,7 +119,7 @@ function memoryRepo(base: Record<string, string> = { "README.md": README }) {
 }
 
 async function seeded(defaultOwners: string[] = []): Promise<{ store: Store; repoId: string }> {
-  const store = openSqliteStore(":memory:");
+  const store = openTestStore();
   const at = new Date("2026-12-09T10:00:00.000Z");
   const iso = at.toISOString();
   const repoId = await store.tx(async (u) => {

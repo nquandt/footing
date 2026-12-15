@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -16,6 +16,8 @@ import {
   resolveProfile,
   resourceNames,
   statusSettings,
+  storeSettings,
+  storeToken,
   templateParameters,
   webhookCallers,
 } from "./deploy.ts";
@@ -348,4 +350,139 @@ test("the POC profile: identifiers only, its config valid; the sign-in app and t
 test("a missing image says how to get it, the local build first", () => {
   const text = missingImageMessage("ghcr.io/nquandt/footing:v1");
   expect(text.indexOf("--build local")).toBeLessThan(text.indexOf("deploy.yml"));
+});
+
+// The sqliteless store (docs/deploy.md#the-sqliteless-store).
+const STORE = { url: "https://db.example.test/footing/" };
+
+test("store.url: https, no credentials, query or fragment, a path that ends with /; a token in the profile is refused", () => {
+  expect(storeSettings(undefined)).toBeUndefined();
+  expect(storeSettings(STORE)).toEqual(STORE);
+  expect(profileOf({ ...BASE, store: STORE }).store).toEqual(STORE);
+  expect(profileOf(BASE).store).toBeUndefined();
+  for (const [value, message] of [
+    ["https://db.example.test/footing/", "must be an object"],
+    [[STORE], "must be an object"],
+    [{}, "store.url"],
+    [{ url: "" }, "store.url"],
+    [{ url: "not a url" }, "must be a URL"],
+    [{ url: "http://db.example.test/footing/" }, "https"],
+    [{ url: "https://u:p@db.example.test/footing/" }, "credentials"],
+    [{ url: "https://db.example.test/footing/?x=1" }, "query"],
+    [{ url: "https://db.example.test/footing/?" }, "query"],
+    [{ url: "https://db.example.test/footing/#x" }, "fragment"],
+    [{ url: "https://db.example.test/footing" }, 'ends with "/"'],
+    [{ url: "https://db.example.test/" }, 'ends with "/"'],
+    [{ ...STORE, token: "t" }, "FOOTING_DB_TOKEN"],
+    [{ ...STORE, authToken: "t" }, "FOOTING_DB_TOKEN"],
+    [{ ...STORE, kind: "sqliteless" }, 'unknown field "kind"'],
+  ] as const) {
+    expect(() => storeSettings(value), JSON.stringify(value)).toThrow(message);
+    expect(() => profileOf({ ...BASE, store: value })).toThrow(message);
+  }
+});
+
+test("the store token: only from FOOTING_DB_TOKEN, and required with store", () => {
+  expect(storeToken(profileOf(BASE), { FOOTING_DB_TOKEN: "t" })).toBeNull();
+  const withStore = profileOf({ ...BASE, store: STORE });
+  expect(storeToken(withStore, { FOOTING_DB_TOKEN: " t " })).toEqual({ token: "t" });
+  expect(storeToken(withStore, {})).toHaveProperty("missing");
+  expect(storeToken(withStore, { FOOTING_DB_TOKEN: " " })).toHaveProperty("missing");
+});
+
+test("a profile with store and no FOOTING_DB_TOKEN: the deploy stops with exit 2 before any az call", async () => {
+  const config = join(dir, "store-config.yaml");
+  writeFileSync(config, "identity: { kind: easyauth }\n");
+  const profile = join(dir, "store-profile.json");
+  writeFileSync(profile, JSON.stringify({ ...BASE, clientId: "c-1", footingConfig: config, store: STORE }));
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value !== undefined && name !== "FOOTING_DB_TOKEN") env[name] = value;
+  }
+  // az is not on this PATH: a call to it would fail with exit 1, not 2.
+  env.PATH = "";
+  env.Path = "";
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, "deploy.ts"), "--profile", profile], {
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+  expect(stderr).toContain("FOOTING_DB_TOKEN");
+  expect(code).toBe(2);
+});
+
+test("a profile without store sends the same parameters as before, byte for byte (app and base deploy)", () => {
+  // scripts/fixtures/deploy-parameters-baseline.json was written by the deploy before the sqliteless store.
+  const id = "0b6f9a3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
+  const profile = resolveProfile({
+    profile: {
+      ...BASE,
+      clientId: "c-1",
+      footingConfig: "/cfg/footing.config.yaml",
+      admins: [id],
+      webhookCallerClientIds: [id],
+      githubAppId: "123456",
+      githubAppKeyId: KEY_ID,
+      githubAppInstallationId: "42",
+      azureDevOpsIdentityId: MI,
+      agentPlaneIdentityId: MI.replace("team-ado-reader", "footing-agentplane-id"),
+      agentPlaneUrl: "https://ap.example.com",
+      cliUploaderPrincipalId: id,
+    },
+    profileDir: "/",
+    env: { FOOTING_DB_TOKEN: "ignored without store" },
+    cwd: "/",
+  });
+  const common = {
+    profile,
+    names: NAMES,
+    tag: "v0.9.0",
+    githubToken: "tok",
+    footingConfig: { text: "identity: { kind: easyauth }\n", sha256: "abc" },
+    status: { key: "a".repeat(64), ids: "b".repeat(64) },
+  };
+  const now = {
+    app: templateParameters({ ...common, baseOnly: false }),
+    base: templateParameters({ ...common, baseOnly: true, keyVault: true }),
+  };
+  const baseline = readFileSync(join(import.meta.dir, "fixtures/deploy-parameters-baseline.json"), "utf8");
+  // The deploy writes the parameters with JSON.stringify (no spaces): compare that text, byte for byte.
+  const was = JSON.parse(baseline) as typeof now;
+  expect(JSON.stringify(now.app)).toBe(JSON.stringify(was.app));
+  expect(JSON.stringify(now.base)).toBe(JSON.stringify(was.base));
+});
+
+test("parameters: store sends storeUrl and the token on an app deploy only", () => {
+  const input = { names: NAMES, tag: "v0.9.0", githubToken: "" };
+  const profile = profileOf({ ...BASE, store: STORE });
+  const app = templateParameters({ ...input, profile, baseOnly: false, storeToken: "t" });
+  expect(app.storeUrl?.value).toBe(STORE.url);
+  expect(app.storeToken?.value).toBe("t");
+  expect(() => templateParameters({ ...input, profile, baseOnly: false })).toThrow("FOOTING_DB_TOKEN");
+  const base = templateParameters({ ...input, profile, baseOnly: true });
+  expect(base.storeUrl).toBeUndefined();
+  expect(base.storeToken).toBeUndefined();
+});
+
+test("infra/main.bicep: storeUrl swaps the file store for FOOTING_DB_URL and FOOTING_DB_TOKEN (a secret)", async () => {
+  const bicep = await Bun.file(join(import.meta.dir, "../infra/main.bicep")).text();
+  const params = templateParameters({
+    profile: profileOf({ ...BASE, store: STORE }),
+    names: NAMES,
+    baseOnly: false,
+    tag: "v0.9.0",
+    githubToken: "",
+    storeToken: "t",
+  });
+  for (const name of Object.keys(params)) expect(bicep).toMatch(new RegExp(`^param ${name} `, "m"));
+  expect(bicep).toMatch(/@secure\(\)\n@description\([^\n]*\)\nparam storeToken string = ''/);
+  expect(bicep).toContain("{ name: 'FOOTING_DB_TOKEN', secretRef: 'footing-db-token' }");
+  // With storeUrl: no replica or Litestream settings, no storage key, no data volume or mount.
+  expect(bicep).toContain("var storeEnv = sqliteless\n  ? [");
+  expect(bicep).toMatch(/: replicaEnv\n/);
+  expect(bicep).toContain("var storeVolumes = sqliteless ? [] :");
+  expect(bicep).toContain("var storeMounts = sqliteless ? [] : dataMount");
+  expect(bicep).not.toMatch(/^\s+replicaEnv,$/m);
 });

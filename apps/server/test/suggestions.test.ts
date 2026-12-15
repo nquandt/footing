@@ -5,7 +5,7 @@ import { type Fact, newId } from "@footing/domain";
 import { devIdentityProvider } from "@footing/identity-dev";
 import type { Store } from "@footing/ports";
 import { ENGINE_VERSION, evaluatePack, loadRulePackDir, recordSuggestions } from "@footing/rules";
-import { openSqliteStore } from "@footing/store-sqlite";
+import { openTestStore } from "../../../test/test-store.ts";
 import { createApp } from "../src/app.ts";
 
 const pack = await loadRulePackDir(fileURLToPath(new URL("../../../rulepacks/footing-core", import.meta.url)));
@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 const T1 = new Date("2026-12-08T10:00:00.000Z");
 
 async function seeded(): Promise<{ store: Store; api: string; web: string }> {
-  const store = openSqliteStore(":memory:");
+  const store = openTestStore();
   const ids = await store.tx(async (u) => {
     await u.connections.upsert({
       id: "gh-contoso",

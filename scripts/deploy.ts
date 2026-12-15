@@ -25,6 +25,9 @@
  * workflow builds it in GitHub Actions instead. The deploy builds no image in Azure. A missing image stops the deploy
  * before any change. The image is public: the container app pulls it with no credential.
  * The GitHub token fallback (GITHUB_READ_TOKEN) is a secret: only from the environment, never in a profile.
+ * The store: with the profile field `store: { "url": "https://<host>/<db>/" }` the app uses that sqliteless database
+ * (docs/deploy.md#the-sqliteless-store); its token comes only from FOOTING_DB_TOKEN in the environment (a secret, never
+ * in a profile), and the app gets no SQLite file, no Litestream and no data volume. Without it: the file store.
  * Optional: PLATFORM_STATUS_KEY (a secret) and PLATFORM_DASHBOARD_IDS, from the environment, put Footing's live status
  * on the platform dashboard (nquandt/platform ADR 0009); the key becomes a secret of the container app.
  * Needs: az (signed in), bun, git. The app deploy needs Contributor of the group; --base-only makes the group and the
@@ -122,6 +125,60 @@ export interface Profile {
   agentPlaneUrl: string;
   /** The object id of the service principal that uploads the CLI release (base mode). */
   cliUploaderPrincipalId: string;
+  /** The sqliteless store (storeSettings); absent: the file store. */
+  store?: { url: string };
+}
+
+/** The profile fields that are not one string or list: checked by their own function. */
+const OBJECT_FIELDS = new Set(["store"]);
+
+/**
+ * The profile field `store`: `{ "url": "https://<host>/<db>/" }`, the sqliteless database of the app (platform ADR
+ * 0017). The URL is HTTPS with no credentials, query or fragment, and its path names the database and ends with "/".
+ * A token in the profile is refused: it comes from FOOTING_DB_TOKEN.
+ */
+export function storeSettings(value: unknown): { url: string } | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error('the profile field "store" must be an object: { "url": "https://<host>/<db>/" }');
+  }
+  for (const key of Object.keys(value)) {
+    if (/token|key|secret|password/i.test(key)) {
+      throw new Error(`the profile field "store.${key}" is refused: the token comes only from FOOTING_DB_TOKEN`);
+    }
+    if (key !== "url") throw new Error(`the profile field "store" has an unknown field "${key}"`);
+  }
+  const raw = (value as { url?: unknown }).url;
+  if (typeof raw !== "string" || raw.trim() === "") throw new Error('the profile field "store.url" must be a string');
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new Error('"store.url" must be a URL: https://<host>/<db>/');
+  }
+  if (url.protocol !== "https:") throw new Error('"store.url" must be https');
+  if (url.username || url.password) throw new Error('"store.url" must have no credentials (FOOTING_DB_TOKEN)');
+  if (url.search || raw.includes("?")) throw new Error('"store.url" must have no query');
+  if (url.hash || raw.includes("#")) throw new Error('"store.url" must have no fragment');
+  if (url.pathname === "/" || !url.pathname.endsWith("/")) {
+    throw new Error('"store.url" must name the database with a path that ends with "/": https://<host>/<db>/');
+  }
+  return { url: url.href };
+}
+
+/** The token of the sqliteless store (FOOTING_DB_TOKEN), or a message when the profile has a store and no token. */
+export function storeToken(
+  profile: Profile,
+  env: Record<string, string | undefined>,
+): { token: string } | { missing: string } | null {
+  if (!profile.store) return null;
+  const token = env.FOOTING_DB_TOKEN?.trim();
+  if (!token) {
+    return {
+      missing: `the profile has store.url (${profile.store.url}): set FOOTING_DB_TOKEN, the bearer token of that database`,
+    };
+  }
+  return { token };
 }
 
 export interface Options {
@@ -199,7 +256,7 @@ export function resolveProfile(input: {
   }
   const fromProfile = given as Record<string, unknown>;
   for (const key of Object.keys(fromProfile)) {
-    if (key === "$comment") continue;
+    if (key === "$comment" || OBJECT_FIELDS.has(key)) continue;
     if (!(key in PROFILE_FIELDS)) throw new Error(`the profile has an unknown field "${key}"`);
   }
   const out: Record<string, string | string[]> = {};
@@ -228,6 +285,8 @@ export function resolveProfile(input: {
   if (input.flags?.azureDevOpsIdentity) profile.azureDevOpsIdentityId = input.flags.azureDevOpsIdentity.trim();
   profile.azureDevOpsIdentityId = profile.azureDevOpsIdentityId.replace(/\/+$/, "");
   profile.agentPlaneIdentityId = profile.agentPlaneIdentityId.replace(/\/+$/, "");
+  const store = storeSettings(fromProfile.store);
+  if (store) profile.store = store;
   return profile;
 }
 
@@ -472,6 +531,8 @@ export function templateParameters(input: {
   footingConfig?: { text: string; sha256: string };
   /** The platform dashboard's status (statusSettings): null or absent is off. */
   status?: { key: string; ids: string } | null;
+  /** The token of profile.store (FOOTING_DB_TOKEN); required with it on an app deploy. */
+  storeToken?: string;
 }): Record<string, { value: string | boolean | string[] }> {
   const { profile, names, baseOnly } = input;
   const githubApp = baseOnly ? { appId: "", keyId: "", installationId: "" } : githubAppSettings(profile);
@@ -500,6 +561,12 @@ export function templateParameters(input: {
     platformDashboardIds: baseOnly ? "" : (input.status?.ids ?? ""),
     cliUploaderPrincipalId: baseOnly ? principalId(profile.cliUploaderPrincipalId) : "",
   };
+  // The sqliteless store: two more parameters, only then (a profile without store sends what it sent before).
+  if (profile.store && !baseOnly) {
+    if (!input.storeToken) throw new Error("store.url needs FOOTING_DB_TOKEN");
+    parameters.storeUrl = profile.store.url;
+    parameters.storeToken = input.storeToken;
+  }
   return Object.fromEntries(Object.entries(parameters).map(([name, value]) => [name, { value }]));
 }
 
@@ -545,6 +612,12 @@ const az = (args: string[], options?: { allowFailure?: boolean }) => run(["az", 
 async function main(argv: string[]): Promise<number> {
   const options = parseArgs(argv);
   const profile = await loadProfile(options, process.env);
+  // Before any change and any az call: a store with no token stops the deploy (exit 2).
+  const token = options.baseOnly ? null : storeToken(profile, process.env);
+  if (token && "missing" in token) {
+    console.error(`deploy: ${token.missing}`);
+    return 2;
+  }
   // Checked before any change: the config, the GitHub App, the identities.
   const footingConfig = options.baseOnly
     ? undefined
@@ -575,6 +648,7 @@ async function main(argv: string[]): Promise<number> {
     githubToken,
     footingConfig,
     status: statusOn,
+    ...(token ? { storeToken: token.token } : {}),
   });
   if (!options.baseOnly) {
     console.log(`deploy: config ${profile.footingConfig} (sha256 ${footingConfig?.sha256.slice(0, 12)})`);
@@ -585,6 +659,11 @@ async function main(argv: string[]): Promise<number> {
     );
     const ado = profile.azureDevOpsIdentityId;
     console.log(`deploy: Azure DevOps as ${ado ? `the identity ${ado}` : "footing-id"}`);
+    console.log(
+      profile.store
+        ? `deploy: store sqliteless ${profile.store.url} (token from FOOTING_DB_TOKEN; no SQLite file, no Litestream)`
+        : "deploy: store a SQLite file with Litestream (no store in the profile)",
+    );
     if (profile.webhookCallerClientIds.length > 0) {
       console.log(`deploy: hooks accept tokens of ${profile.webhookCallerClientIds.join(", ")}`);
     }
@@ -613,7 +692,8 @@ async function main(argv: string[]): Promise<number> {
     }
   }
 
-  // A relative path: az on Windows does not read a POSIX path. It holds the GitHub token and the config: deleted below.
+  // A relative path: az on Windows does not read a POSIX path. It holds the GitHub token, the config and the store
+  // token: deleted below.
   const parametersFile = `.deploy-parameters-${crypto.randomUUID()}.json`;
   const schema = "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#";
   await Bun.write(parametersFile, JSON.stringify({ $schema: schema, contentVersion: "1.0.0.0", parameters }));
