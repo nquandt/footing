@@ -15,7 +15,7 @@ server:
   port: 8080
   dataDir: /data
   publicUrl: https://footing.example.com
-store: { kind: sqlite, path: /data/footing.db }
+store: { kind: sqlite, path: /data/footing.db }   # or FOOTING_DB_URL + FOOTING_DB_TOKEN: sqliteless (storage.md)
 blobs: { kind: azure-blob, account: footingdevst, container: artifacts }   # or { kind: fs, path: .data/blobs }
 queue: { kind: azure-storage, account: footingdevst, name: footing-jobs }  # or { kind: inprocess }
 secrets: { kind: keyvault, vaultUrl: https://footing-dev-kv.vault.azure.net } # or { kind: env }

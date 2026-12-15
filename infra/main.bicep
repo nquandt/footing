@@ -1,8 +1,11 @@
 // Footing's resources, deployed by scripts/deploy.ts.
 //
-// The SQLite database is local to one Container Apps replica. The server and its embedded schedule share one
-// writer connection. The handoff library leases a Blob Storage lock across revision changes and syncs before stop.
-// Exactly one active revision and one replica avoid SQLite writers in separate processes.
+// The file store (the default): the SQLite database is local to one Container Apps replica. The server and its
+// embedded schedule share one writer connection. The handoff library leases a Blob Storage lock across revision changes
+// and syncs before stop. Exactly one active revision and one replica avoid SQLite writers in separate processes.
+// The sqliteless store (storeUrl set, docs/deploy.md#the-sqliteless-store): the database lives in a sqliteless service
+// (platform ADR 0017); the app gets FOOTING_DB_URL and FOOTING_DB_TOKEN and no file, no Litestream and no data volume.
+// The storage account stays: the CLI release is there, and so is the Litestream copy for a rollback.
 
 param location string = resourceGroup().location
 @description('The storage account name: "footingst<suffix>".')
@@ -58,6 +61,11 @@ param footingConfigSha256 string = ''
 param platformStatusKey string = ''
 @description('Optional: the endpoint IDs of the platform dashboard that may ask for the status (64 hex each, commas). Used only with platformStatusKey.')
 param platformDashboardIds string = ''
+@description('Optional: the sqliteless database of the app, https://<host>/<db>/ (the profile field store.url). Set: FOOTING_DB_URL and FOOTING_DB_TOKEN replace the SQLite file, Litestream and the data volume. Empty: the file store.')
+param storeUrl string = ''
+@secure()
+@description('The bearer token of storeUrl (FOOTING_DB_TOKEN of the deploy). Used only with storeUrl.')
+param storeToken string = ''
 
 var tags = { product: 'footing' }
 // The image is in the GitHub Container Registry (ADR 0023): public, so the app pulls it with no credential.
@@ -245,6 +253,19 @@ var replicaEnv = [
   { name: 'LITESTREAM_AZURE_ACCOUNT_KEY', secretRef: 'storage-key' }
 ]
 var dataMount = [{ volumeName: 'data', mountPath: '/data' }]
+// The store: the SQLite file with its Litestream copy (the default), or the sqliteless database.
+var sqliteless = !empty(storeUrl)
+var storeSecrets = sqliteless
+  ? [{ name: 'footing-db-token', value: storeToken }]
+  : [{ name: 'storage-key', value: storage.listKeys().keys[0].value }]
+var storeEnv = sqliteless
+  ? [
+      { name: 'FOOTING_DB_URL', value: storeUrl }
+      { name: 'FOOTING_DB_TOKEN', secretRef: 'footing-db-token' }
+    ]
+  : replicaEnv
+var storeVolumes = sqliteless ? [] : [{ name: 'data', storageType: 'EmptyDir' }]
+var storeMounts = sqliteless ? [] : dataMount
 // The deployment's config: the secret footing-config, mounted read-only as a file (a Secret volume).
 var configDir = '/etc/footing'
 var configFile = '${configDir}/footing.config.yaml'
@@ -286,8 +307,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
         transport: 'auto'
       }
       secrets: concat(
+        storeSecrets,
         [
-          { name: 'storage-key', value: storage.listKeys().keys[0].value }
           { name: 'github-token', value: empty(githubToken) ? 'unset' : githubToken }
           { name: 'footing-config', value: footingConfig }
         ],
@@ -295,22 +316,22 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
       )
     }
     template: {
-      // Exactly one server replica, with the schedule in the same writer process.
+      // Exactly one server replica, with the schedule in the same writer process. With sqliteless too: the schedule,
+      // the proposal poller and the write queue of the store are in-process (docs/deploy.md#the-sqliteless-store).
       scale: { minReplicas: 1, maxReplicas: 1 }
-      volumes: [
-        { name: 'data', storageType: 'EmptyDir' }
+      volumes: concat(storeVolumes, [
         {
           name: 'config'
           storageType: 'Secret'
           secrets: [{ secretRef: 'footing-config', path: 'footing.config.yaml' }]
         }
-      ]
+      ])
       containers: [
         {
           name: 'footing'
           image: image
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          volumeMounts: concat(dataMount, [{ volumeName: 'config', mountPath: configDir }])
+          volumeMounts: concat(storeMounts, [{ volumeName: 'config', mountPath: configDir }])
           env: concat(
             [
               { name: 'FOOTING_VERSION', value: imageTag }
@@ -327,7 +348,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
               { name: 'FOOTING_CLI_ACCOUNT', value: storageName }
               { name: 'FOOTING_CLI_CONTAINER', value: cliContainerName }
             ],
-            replicaEnv,
+            storeEnv,
             githubAppEnv,
             agentPlaneEnv,
             agentPlaneIdentityEnv,

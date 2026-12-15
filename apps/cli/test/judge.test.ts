@@ -7,7 +7,7 @@ import { Rubric } from "@footing/domain";
 import { clearManagedIdentityTokenCache } from "@footing/managed-identity";
 import { silentLogger } from "@footing/ports";
 import { fakeHttp, json } from "@footing/ports/testing";
-import { openSqliteStore } from "@footing/store-sqlite";
+import { openTestStore } from "../../../test/test-store.ts";
 import { createAgentRunClient, createJudge } from "../src/judge.ts";
 
 afterEach(() => clearManagedIdentityTokenCache());
@@ -161,7 +161,7 @@ test("createJudge: runs as the configured agent and persona, with the configured
     ...config.agent,
     judge: { ...config.agent.judge, persona: "reader-ref", timeoutSeconds: 120, rulePacks },
   };
-  const store = openSqliteStore(":memory:");
+  const store = openTestStore();
   const host = fakeAgentRunClient({
     clock,
     agents: [footing("reader", "reader-ref")],
@@ -222,7 +222,7 @@ test("createJudge with callback: the run carries callback.url; a webhook the ser
       },
     },
   };
-  const store = openSqliteStore(":memory:");
+  const store = openTestStore();
   const host = fakeAgentRunClient({
     clock,
     agents: [footing("reader")],

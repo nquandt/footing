@@ -39,6 +39,7 @@
     "@footing/config": "workspace:*",
     "@footing/server": "workspace:*",
     "@footing/store-sqlite": "workspace:*",
+    "@footing/store-libsql": "workspace:*",
     "@footing/identity-dev": "workspace:*",
     "@footing/identity-easyauth": "workspace:*",
     "@footing/ports": "workspace:*",

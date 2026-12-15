@@ -142,8 +142,13 @@ export function proposalRoutes(app: Hono<Env>, deps: { store: Store; service: Pr
         statuses: q.data.status ? (q.data.status.split(",") as ProposalStatus[]) : undefined,
         limit: 200,
       });
+      // One query for the runs of the page, not one per proposal (each query is a round trip on sqliteless).
       const runs = new Map<string, AgentRunRecord[]>();
-      for (const p of proposals) runs.set(p.id, await u.agentRuns.ofProposal(p.id));
+      for (const r of await u.agentRuns.ofProposals(proposals.map((p) => p.id))) {
+        const list = runs.get(r.proposalId);
+        if (list) list.push(r);
+        else runs.set(r.proposalId, [r]);
+      }
       return { proposals, repos: new Map((await u.repos.list()).map((r) => [r.id, r])), runs };
     });
     const items: ProposalDto[] = [];

@@ -1,6 +1,6 @@
 # Spec: Storage
 
-Status: **Draft** · Port: `Store`, `BlobStore` · Adapters: `store-sqlite`, blob `fs` / `azure-blob`
+Status: **Draft** · Port: `Store`, `BlobStore` · Adapters: `store-sqlite` (the default), `store-libsql` (sqliteless), blob `fs` / `azure-blob`
 
 Implements [ADR-0003](../adr/0003-sqlite-single-writer-with-litestream.md).
 
@@ -39,6 +39,32 @@ PRAGMA busy_timeout = 5000;
   `drizzle-kit` into `migrations/`, applied on server start inside a transaction. Forward-only.
 - JSON columns (`facts.value`, `policies.settings`) stored as `TEXT` with `json_valid` checks; generated
   columns + indexes for hot paths (e.g. `facts.key`, `repositories.archived`).
+
+## The sqliteless store
+
+`packages/adapters/store-libsql` is the same `Store` on a [sqliteless](https://github.com/nquandt/sqliteless) database
+(platform ADR 0017) over Hrana, with `@libsql/client/web` (HTTP). It is still SQLite: the same tables, the same
+migrations (the server passes `MIGRATIONS` of `store-sqlite`; each file is split into single statements and every
+pending one runs in one write batch, with its `schema_migrations` row), the same results. The file store stays the
+default.
+
+- Selected by `FOOTING_DB_URL` (`http(s)://<host>/<db>/`) and `FOOTING_DB_TOKEN` (its bearer token)
+  (`apps/server/src/database.ts`). The server does not start with `FOOTING_DB_URL` and a setting of the file store
+  (`FOOTING_STORE__PATH`, `FOOTING_DB_REPLICA_*`, `LITESTREAM_REPLICA_URL`). In production the URL must be HTTPS and the
+  token is required. With the URL set, the handoff and Litestream are never started: the service owns durability.
+- Round trips: `tx` is a write transaction (`BEGIN IMMEDIATE` goes with its first statement, `COMMIT` is one more),
+  one at a time in the process (a write queue). Reads outside a transaction are one batch: the inventory is one
+  request of four queries, an assessment's detail one of two. Writes that were a read and a write are one statement
+  (`INSERT … ON CONFLICT … RETURNING`, `UPDATE … RETURNING`); a snapshot with its facts and an assessment with its
+  results are one batch each. The proposal list reads the runs of all its proposals in one query
+  (`agentRuns.ofProposals`).
+- A database that cannot be reached for a moment (a reset or refused connection, a closed stream, a 502, 503 or 504 of
+  the gateway) is `StoreUnavailableError`; the server answers 503 with `Retry-After: 1`. The client does not retry.
+- One server replica, as with the file: the write queue, the schedule and the proposal poller are in the process.
+- Tests: `test/test-store.ts` opens the store of a test. With `FOOTING_TEST_SQLITELESS_URL` (and
+  `FOOTING_TEST_SQLITELESS_TOKEN` when the server wants one) the store, server and CLI tests run on that database,
+  emptied and migrated before each test; else on SQLite in memory. CI runs both (the job `test-sqliteless`).
+- Deploy: [the sqliteless store](../deploy.md#the-sqliteless-store).
 
 ## Tables (first cut)
 
@@ -79,6 +105,8 @@ judgment transcripts, published rule packs. `fs` adapter locally (`.data/blobs`)
 Azure (container `artifacts`, managed identity).
 
 ## Backup and restore
+
+The file store (with the sqliteless store, the service does this):
 
 - Litestream 0.5.18 replicates to Blob Storage through `@footing/handoff`; the VFS serves read-only copies.
 - The writer holds a renewable lease at `<path>/leader.lock`. At stop or handoff, the write gate waits for open

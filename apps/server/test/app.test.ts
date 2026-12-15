@@ -15,13 +15,14 @@ import { UnavailableError } from "@footing/handoff";
 import { devIdentityProvider } from "@footing/identity-dev";
 import type { IdentityProvider, Store } from "@footing/ports";
 import { ENGINE_VERSION, evaluatePack, loadRulePackDir } from "@footing/rules";
-import { openSqliteStore } from "@footing/store-sqlite";
+import { StoreUnavailableError } from "@footing/store-libsql";
+import { openTestStore } from "../../../test/test-store.ts";
 import { createApp, topicWhy } from "../src/app.ts";
 
 const pack = await loadRulePackDir(fileURLToPath(new URL("../../../rulepacks/footing-core", import.meta.url)));
 
 async function seeded() {
-  const store = openSqliteStore(":memory:");
+  const store = openTestStore();
   await store.tx(async (u) => {
     await u.connections.upsert({
       id: "gh-contoso",
@@ -132,6 +133,16 @@ describe("server", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("4");
     expect(response.headers.get("content-type")).toBe("application/problem+json");
+  });
+
+  test("a sqliteless store that is not reachable now returns 503 with Retry-After", async () => {
+    const store = await seeded();
+    store.read.inventory = async () => {
+      throw new StoreUnavailableError("the database is not available now: ECONNRESET");
+    };
+    const response = await createApp({ store, identity: devIdentityProvider({}, {}) }).request("/api/v1/repos");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("1");
   });
 
   test("GET /api/v1/me returns the dev principal", async () => {

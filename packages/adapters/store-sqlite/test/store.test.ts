@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Assessment, AuditEvent, Connection, Snapshot, Suggestion } from "@footing/domain";
 import type { RepositoryUpsert, Store } from "@footing/ports";
+import { openTestStore } from "../../../../test/test-store.ts";
 import { openSqliteStore } from "../src/index.ts";
 
 const T0 = "2026-12-01T00:00:00.000Z";
@@ -62,13 +63,13 @@ describe("sqlite store", () => {
   });
 
   test("connections round-trip", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     await seed(store, []);
     expect(await store.tx((u) => u.connections.list())).toEqual([connection]);
   });
 
   test("repo upsert keeps id and firstSeenAt; namespaces upsert by path", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const first = await seed(store, ["web"], T0);
     const second = await seed(store, ["web"], T1);
     expect(second.ns.id).toBe(first.ns.id);
@@ -78,7 +79,7 @@ describe("sqlite store", () => {
   });
 
   test("markMissing soft-deletes repos no longer listed; they come back when seen again", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const { repos } = await seed(store, ["web", "api"]);
     const removed = await store.tx((u) => u.repos.markMissing(connection.id, [repos[0]?.id as string], T1));
     expect(removed).toBe(1);
@@ -91,7 +92,7 @@ describe("sqlite store", () => {
   });
 
   test("snapshots, facts, assessments and the inventory read model", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const { repos } = await seed(store, ["web"]);
     const repo = repos[0];
     if (!repo) throw new Error("seed failed");
@@ -170,7 +171,7 @@ describe("sqlite store", () => {
   });
 
   test("a failing transaction rolls back", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     await seed(store, []);
     await expect(
       store.tx(async (u) => {
@@ -182,7 +183,7 @@ describe("sqlite store", () => {
   });
 
   test("published rule pack versions are immutable; prerelease drafts may change", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const v = {
       packId: "footing-core",
       version: "0.1.0",
@@ -218,7 +219,7 @@ describe("sqlite store", () => {
   });
 
   test("collect jobs with counts, the last collected one, and the ETag cache (ADR-0019)", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     try {
       const { repos } = await seed(store, ["web"]);
       const repo = repos[0];
@@ -270,7 +271,7 @@ describe("sqlite store", () => {
   });
 
   test("suggestions: one per (repo, topic), updated in place, filtered; audit events", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const { repos } = await seed(store, ["web", "api"]);
     const [web, api] = repos.map((r) => r.id);
     const base: Suggestion = {
@@ -346,7 +347,7 @@ describe("judge tables", () => {
   };
 
   test("judgment cache: miss, put, hit", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     expect(await store.tx((u) => u.judgments.get("k1", T0))).toBeNull();
     await store.tx((u) => u.judgments.put("k1", judgment, T0));
     expect(await store.tx((u) => u.judgments.get("k1", T1))).toEqual(judgment);
@@ -354,7 +355,7 @@ describe("judge tables", () => {
   });
 
   test("usage records: runs since a time by purpose, nulls for no tokens or price", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const rec = (id: string, at: string, costUsd: number | null, purpose = "judge") => ({
       id,
       at,
@@ -385,7 +386,7 @@ describe("judge tables", () => {
     store.close();
   });
   test("run signals: one per webhook-id; the newest of a run by its updatedAt; pruned by receipt", async () => {
-    const store = openSqliteStore(":memory:");
+    const store = openTestStore();
     const sig = (webhookId: string, status: string, updatedAt: string, receivedAt = T1) => ({
       webhookId,
       runId: "run_1",

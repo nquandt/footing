@@ -13,12 +13,70 @@ import {
   UnavailableError,
 } from "@footing/handoff";
 import type { Store } from "@footing/ports";
-import { migrate, openSqliteStore } from "@footing/store-sqlite";
+import { openLibsqlStore } from "@footing/store-libsql";
+import { MIGRATIONS, migrate, openSqliteStore } from "@footing/store-sqlite";
 
 export interface ServerDatabase {
   store: Store;
   handoff: Handoff<Database> | null;
+  /** For the start line: the file path, or the sqliteless database URL. Never the token. */
+  description: string;
   close(): Promise<void>;
+}
+
+/** The settings of the file store that FOOTING_DB_URL replaces: a server with both set does not start. */
+export const FILE_STORE_ENV = [
+  "FOOTING_STORE__PATH",
+  "FOOTING_DB_REPLICA_ACCOUNT",
+  "FOOTING_DB_REPLICA_CONTAINER",
+  "FOOTING_DB_REPLICA_PATH",
+  "FOOTING_DB_REPLICA_LEGACY_PATH",
+  "FOOTING_DB_REPLICA_ENDPOINT",
+  "FOOTING_DB_REPLICA_SYNC_INTERVAL",
+  "LITESTREAM_REPLICA_URL",
+] as const;
+
+export interface RemoteStoreSettings {
+  url: string;
+  authToken?: string;
+}
+
+/**
+ * The sqliteless store (platform ADR 0017), from FOOTING_DB_URL (http(s)://host/<db>/) and FOOTING_DB_TOKEN (its
+ * bearer token). Null without FOOTING_DB_URL: the file store. Throws when a file-store setting is set too, or when the
+ * URL is not valid. In production (NODE_ENV=production) the token is required and the URL must be HTTPS; an open
+ * local server (SQLITELESS_OPEN=true) needs neither.
+ */
+export function remoteStoreSettings(env: Record<string, string | undefined>): RemoteStoreSettings | null {
+  const url = env.FOOTING_DB_URL?.trim();
+  const token = env.FOOTING_DB_TOKEN?.trim();
+  if (!url) {
+    if (token) throw new Error("FOOTING_DB_TOKEN is set without FOOTING_DB_URL: set both, or neither (the file store)");
+    return null;
+  }
+  const both = FILE_STORE_ENV.filter((name) => env[name]?.trim());
+  if (both.length > 0) {
+    throw new Error(
+      `FOOTING_DB_URL (the sqliteless store) replaces the file store: unset ${both.join(", ")}, or unset FOOTING_DB_URL`,
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("FOOTING_DB_URL must be the http(s) URL of the database, for example https://<host>/footing/");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:")
+    throw new Error("FOOTING_DB_URL must be an http(s) URL");
+  if (parsed.username || parsed.password || parsed.search || parsed.hash)
+    throw new Error("FOOTING_DB_URL must have no credentials, query or fragment (the token is FOOTING_DB_TOKEN)");
+  if (!parsed.pathname.endsWith("/") || parsed.pathname === "/")
+    throw new Error('FOOTING_DB_URL must name the database with a path that ends with "/", for example /footing/');
+  if (env.NODE_ENV === "production") {
+    if (parsed.protocol !== "https:") throw new Error("FOOTING_DB_URL must be https in production");
+    if (!token) throw new Error("a production server needs FOOTING_DB_TOKEN with FOOTING_DB_URL");
+  }
+  return { url, ...(token ? { authToken: token } : {}) };
 }
 
 function sqliteWriter(path: string): Database {
@@ -150,12 +208,21 @@ function handoffStore(handoff: Handoff<Database>): Store {
   };
 }
 
-/** Open a local SQLite store, or a leased Litestream writer when replica settings are present. */
+/**
+ * Open the store: the sqliteless database when FOOTING_DB_URL is set (no handoff, no Litestream, no local file),
+ * else a local SQLite store, or a leased Litestream writer when replica settings are present.
+ */
 export async function openServerDatabase(
   path: string,
   env: Record<string, string | undefined> = process.env,
   log: (message: string) => void = (message) => console.log(`handoff: ${message}`),
 ): Promise<ServerDatabase> {
+  const remote = remoteStoreSettings(env);
+  if (remote) {
+    // The database service owns durability (the lease, the restore and Litestream run there); the schema runs here.
+    const store = await openLibsqlStore(remote, MIGRATIONS);
+    return { store, handoff: null, description: `sqliteless ${remote.url}`, close: async () => store.close() };
+  }
   const account = env.FOOTING_DB_REPLICA_ACCOUNT?.trim();
   const container = env.FOOTING_DB_REPLICA_CONTAINER?.trim();
   const prefix = env.FOOTING_DB_REPLICA_PATH?.trim();
@@ -167,7 +234,7 @@ export async function openServerDatabase(
     if (container || prefix || legacyPath || endpoint || syncInterval)
       throw new Error("replica container, path and legacy path need FOOTING_DB_REPLICA_ACCOUNT");
     const store = openSqliteStore(path);
-    return { store, handoff: null, close: async () => store.close() };
+    return { store, handoff: null, description: path, close: async () => store.close() };
   }
   if (!container || !prefix)
     throw new Error("FOOTING_DB_REPLICA_ACCOUNT needs FOOTING_DB_REPLICA_CONTAINER and FOOTING_DB_REPLICA_PATH");
@@ -219,6 +286,7 @@ export async function openServerDatabase(
   return {
     store,
     handoff,
+    description: `${path} (copy in Blob Storage)`,
     async close() {
       await handoff.close();
       store.close();

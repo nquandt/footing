@@ -220,6 +220,9 @@ jobs:
           # The platform dashboard's live status (docs/deploy.md, "The platform dashboard"): both or off.
           PLATFORM_STATUS_KEY: ${{ secrets.PLATFORM_STATUS_KEY }}
           PLATFORM_DASHBOARD_IDS: ${{ secrets.PLATFORM_DASHBOARD_IDS || vars.PLATFORM_DASHBOARD_IDS }}
+          # The token of the sqliteless store (docs/deploy.md#the-sqliteless-store): a secret only, in this step only.
+          # Read only when the profile has store.url; then a missing one stops the deploy (exit 2).
+          FOOTING_DB_TOKEN: ${{ secrets.FOOTING_DB_TOKEN }}
           FOOTING_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
           FOOTING_CLIENT_ID: ${{ secrets.FOOTING_CLIENT_ID || vars.FOOTING_CLIENT_ID }}
           FOOTING_ADMINS: ${{ secrets.FOOTING_ADMINS || vars.FOOTING_ADMINS }}

@@ -21,6 +21,7 @@ import type { CollectJobRecord, InventoryRow, RepositoryUpsert, Store, UnitOfWor
 import { migrate } from "./migrate.ts";
 
 export { migrate } from "./migrate.ts";
+export { MIGRATIONS } from "./migrations.generated.ts";
 
 type Row = Record<string, unknown>;
 const json = (v: unknown) => JSON.stringify(v ?? null);
@@ -755,6 +756,14 @@ export function openSqliteStore(path: string | Database, opts: { readonly?: bool
         return all("SELECT * FROM agent_runs WHERE proposal_id = ? ORDER BY created_at, id", proposalId).map(
           toAgentRun,
         );
+      },
+      async ofProposals(proposalIds) {
+        if (proposalIds.length === 0) return [];
+        return all(
+          `SELECT * FROM agent_runs WHERE proposal_id IN (SELECT value FROM json_each(?))
+           ORDER BY proposal_id, created_at, id`,
+          JSON.stringify(proposalIds),
+        ).map(toAgentRun);
       },
       async active() {
         return all(

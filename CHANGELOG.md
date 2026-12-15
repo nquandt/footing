@@ -5,6 +5,39 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+### Added
+
+- A second store: sqliteless over Hrana (`packages/adapters/store-libsql`, `@libsql/client/web`), selected by
+  `FOOTING_DB_URL` and `FOOTING_DB_TOKEN` (docs/specs/storage.md, "The sqliteless store"). The SQLite file with
+  Litestream stays the default and does not change. With the URL set, the server starts no handoff and no Litestream;
+  it does not start when a file-store setting (`FOOTING_STORE__PATH`, `FOOTING_DB_REPLICA_*`, `LITESTREAM_REPLICA_URL`)
+  is set too. A reset connection or a 502/503/504 of the service answers 503 with `Retry-After`. The same migrations;
+  the inventory is one request; the proposal list reads its runs in one query (also on the file store).
+- The deploy can run Footing on sqliteless: the optional profile field `store: { "url": "https://<host>/<db>/" }`
+  (HTTPS, no credentials, query or fragment, a path that ends with `/`; a token field is refused). The token comes only
+  from the environment variable `FOOTING_DB_TOKEN` (the release workflow: the secret `FOOTING_DB_TOKEN` of the
+  environment, for the Deploy step only); with `store` and no token the deploy stops with exit 2. The app then gets the
+  secret `footing-db-token`, `FOOTING_DB_URL` and `FOOTING_DB_TOKEN`, and no Litestream or replica variables, no
+  storage key and no data volume. The storage account stays (the CLI release, and the Litestream copy for a rollback).
+  A profile without `store` sends the same parameters as before (docs/deploy.md, "The sqliteless store").
+- CI: the job `test-sqliteless` runs the tests again on a sqliteless server (`FOOTING_TEST_SQLITELESS_URL`).
+
+### Upgrade
+
+A deployment that keeps the file store needs nothing. To move one to sqliteless (docs/deploy.md, "Move a deployment
+to sqliteless"):
+
+1. Stop Footing (deactivate its active revision): the writer does its last sync to Blob Storage at the stop.
+2. Get the current database: `litestream restore -o footing.db abs://<storage account>@litestream/footing-handoff`
+   (Litestream 0.5, with a key of the storage account in `LITESTREAM_AZURE_ACCOUNT_KEY`).
+3. Import it into the Footing database of sqliteless with `warden import` (the sqliteless README has the arguments).
+4. Set the secret `FOOTING_DB_TOKEN` in the environment of the deploy, and add
+   `"store": { "url": "https://<host>/footing/" }` to the profile.
+5. Deploy, then check `GET /healthz` and the start line (`store: sqliteless https://<host>/footing/`).
+
+Rollback: remove `store` from the profile and deploy. The file store restores its last copy from Blob Storage (the one
+of step 1): the writes made on sqliteless are not in it.
+
 ## 0.9.0
 
 ### Changed

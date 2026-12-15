@@ -169,6 +169,8 @@ export interface AgentRunRepo {
   get(id: string): Promise<AgentRunRecord | null>;
   /** The runs of a proposal, oldest first. */
   ofProposal(proposalId: string): Promise<AgentRunRecord[]>;
+  /** The runs of many proposals in one query, by proposal id, then oldest first (a list page reads them at once). */
+  ofProposals(proposalIds: readonly string[]): Promise<AgentRunRecord[]>;
   /** Runs not done (pending, queued, running, resuming), oldest first. */
   active(): Promise<AgentRunRecord[]>;
 }

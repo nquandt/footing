@@ -23,7 +23,7 @@ import { draftsOptIn } from "./teams.ts";
 import { footingVersion, versionInfo } from "./version.ts";
 import { webhookCaller } from "./webhook-caller.ts";
 
-// Composition root: sqlite store, dev identity locally or Easy Auth when deployed, rule packs from disk, and
+// Composition root: the store (a SQLite file, or sqliteless with FOOTING_DB_URL: database.ts), dev identity locally or Easy Auth when deployed, rule packs from disk, and
 // the web SPA bundled by Bun's HTML import. Every path that isn't the API, /healthz or /v1/version serves the SPA, which routes
 // on the client.
 const loaded = loadConfig();
@@ -178,7 +178,7 @@ const server = Bun.serve({
   fetch: app.fetch,
 });
 
-console.log(`footing server on ${server.url} (store: ${storePath})`);
+console.log(`footing server on ${server.url} (store: ${database.description})`);
 
 const schedule = startSchedule({
   ...config.schedule,
