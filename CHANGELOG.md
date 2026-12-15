@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.10.3
+
 - Two Footing CLI runs at the same time in one repository no longer fail with "database is locked".
 
 ## 0.10.2
