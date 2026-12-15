@@ -71,8 +71,10 @@ export interface LocalOverrides {
   stderr?: ProgressStream;
   /** Ctrl-C (tests: a signal they abort). Default: SIGINT and SIGTERM of this process. */
   interrupt?: AbortSignal;
-  /** The environment (`FOOTING_RUNNER`, `COPILOT_GITHUB_TOKEN`); default: process.env. */
+  /** Environment (`FOOTING_CONFIG`, `FOOTING_RUNNER`, `COPILOT_GITHUB_TOKEN`); default `process.env`. */
   env?: Record<string, string | undefined>;
+  /** Folder where Footing looks for `footing.config.yaml`; default `process.cwd()`. */
+  cwd?: string;
 }
 
 export interface LocalFlags {
@@ -156,7 +158,7 @@ async function setup(path: string, flags: LocalFlags, o: LocalOverrides): Promis
   const run = o.exec ?? defaultExec;
   const home = o.home ?? footingHome();
   mkdirSync(home, { recursive: true });
-  const loaded = loadConfig({ path: flags.config });
+  const loaded = loadConfig({ cwd: o.cwd ?? process.cwd(), path: flags.config, env });
   // No config file: the store is Footing's own (~/.footing), never a folder in the developer's repository.
   const dbPath = flags.db ?? (loaded.file ? undefined : join(home, "footing.db"));
   const localGit = onceGit(localGitOf(run));
@@ -270,6 +272,8 @@ export async function judgeCmd(path: string, flags: LocalFlags, o: LocalOverride
   const local = client(s, harness, runner, flags, o);
   const rt = createRuntime({
     configPath: flags.config,
+    cwd: o.cwd ?? process.cwd(),
+    env: s.env,
     ...(s.dbPath ? { dbPath: s.dbPath } : {}),
     verbose: flags.verbose,
     overrides: {
@@ -463,6 +467,8 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   );
   const rt = createRuntime({
     configPath: flags.config,
+    cwd: o.cwd ?? process.cwd(),
+    env: s.env,
     ...(s.dbPath ? { dbPath: s.dbPath } : {}),
     verbose: flags.verbose,
     overrides: { agentRunClient: null, clock: s.clock, log: s.log, out: () => {}, localGit: s.localGit },

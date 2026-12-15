@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,7 +6,7 @@ import { join } from "node:path";
 import type { Assessment, AuditEvent, Connection, Snapshot, Suggestion } from "@footing/domain";
 import type { RepositoryUpsert, Store } from "@footing/ports";
 import { openTestStore } from "../../../../test/test-store.ts";
-import { openSqliteStore } from "../src/index.ts";
+import { migrate, openSqliteStore } from "../src/index.ts";
 
 const T0 = "2026-12-01T00:00:00.000Z";
 const T1 = "2026-12-08T00:00:00.000Z";
@@ -60,6 +61,27 @@ describe("sqlite store", () => {
   test("migrations are idempotent across opens", () => {
     const store = openSqliteStore(":memory:");
     store.close();
+  });
+
+  test("a second connection skips migrations applied by the first", () => {
+    const dir = mkdtempSync(join(tmpdir(), "footing-migrations-"));
+    const path = join(dir, "footing.db");
+    const first = new Database(path, { create: true });
+    const second = new Database(path, { create: true });
+    try {
+      const migrations = {
+        "0001_marker.sql":
+          "CREATE TABLE migration_marker (n INTEGER NOT NULL); INSERT INTO migration_marker (n) VALUES (1);",
+      };
+      expect(migrate(first, migrations)).toEqual(["0001_marker.sql"]);
+      expect(migrate(second, migrations)).toEqual([]);
+      expect(second.query("SELECT COUNT(*) AS n FROM migration_marker").get()).toEqual({ n: 1 });
+      expect(second.query("SELECT COUNT(*) AS n FROM schema_migrations").get()).toEqual({ n: 1 });
+    } finally {
+      second.close();
+      first.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("connections round-trip", async () => {

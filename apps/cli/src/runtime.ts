@@ -77,6 +77,8 @@ export function consoleLogger(verbose: boolean): Logger {
 
 export function createRuntime(opts: {
   configPath?: string;
+  cwd?: string;
+  env?: Record<string, string | undefined>;
   dbPath?: string;
   store?: Store;
   verbose?: boolean;
@@ -91,7 +93,7 @@ export function createRuntime(opts: {
     localGit?: LocalGit;
   };
 }): Runtime {
-  const loaded = loadConfig({ path: opts.configPath });
+  const loaded = loadConfig({ cwd: opts.cwd, env: opts.env, path: opts.configPath });
   const dbPath = opts.dbPath ?? resolvePath(loaded, loaded.config.store.path);
   const log = opts.overrides?.log ?? consoleLogger(Boolean(opts.verbose));
   const store = opts.store ?? openSqliteStore(dbPath);
