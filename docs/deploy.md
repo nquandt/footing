@@ -100,6 +100,9 @@ a [sqliteless](https://github.com/nquandt/sqliteless) service (platform ADR 0017
 - The token (the bearer token of that database) comes only from the environment variable `FOOTING_DB_TOKEN` of the
   deploy. With `store` and no `FOOTING_DB_TOKEN` the deploy stops before any change, with exit code 2. The POC's
   workflow passes the secret `FOOTING_DB_TOKEN` of its environment to the Deploy step only.
+- The URL can also come from the environment variable `FOOTING_STORE_URL` when the profile has no `store` (the profile
+  field wins). The POC's workflow passes the secret `FOOTING_STORE_URL`, so that its public profile does not name the
+  host of the database.
 - The template then gives the app the secret `footing-db-token`, `FOOTING_DB_URL` (the URL) and `FOOTING_DB_TOKEN`
   (a reference to that secret). It sets no `FOOTING_DB_REPLICA_*` and no `LITESTREAM_*` variable, keeps no `storage-key`
   secret, and mounts no `data` volume. Still exactly one replica: the schedule, the proposal poller and the write queue

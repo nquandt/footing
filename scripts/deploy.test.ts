@@ -382,6 +382,14 @@ test("store.url: https, no credentials, query or fragment, a path that ends with
   }
 });
 
+test("store.url from FOOTING_STORE_URL when the profile has no store; the profile field wins", () => {
+  expect(profileOf(BASE, { FOOTING_STORE_URL: ` ${STORE.url} ` }).store).toEqual(STORE);
+  expect(profileOf(BASE, { FOOTING_STORE_URL: "" }).store).toBeUndefined();
+  const other = { url: "https://other.example.test/footing/" };
+  expect(profileOf({ ...BASE, store: other }, { FOOTING_STORE_URL: STORE.url }).store).toEqual(other);
+  expect(() => profileOf(BASE, { FOOTING_STORE_URL: "http://db.example.test/footing/" })).toThrow("https");
+});
+
 test("the store token: only from FOOTING_DB_TOKEN, and required with store", () => {
   expect(storeToken(profileOf(BASE), { FOOTING_DB_TOKEN: "t" })).toBeNull();
   const withStore = profileOf({ ...BASE, store: STORE });
