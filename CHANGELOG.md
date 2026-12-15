@@ -5,6 +5,11 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+### Upgrade
+
+- The server replaces the Litestream sidecar with the handoff library. On the first deploy, the server imports the old
+  Litestream 0.3 replica once, checks its integrity, and writes to `footing-handoff`; keep the old replica path.
+
 ## 0.8.1
 
 - Updates (major versions, were held in 0.8.0): hono 5.0.1 and TypeScript 7.0.2. No code change was necessary. Litestream

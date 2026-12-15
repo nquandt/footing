@@ -78,6 +78,7 @@ export function consoleLogger(verbose: boolean): Logger {
 export function createRuntime(opts: {
   configPath?: string;
   dbPath?: string;
+  store?: Store;
   verbose?: boolean;
   /**
    * `agentRunClient` replaces the client of `agent.client` (tests: the agent-run fake); `sleep` is the judge's wait
@@ -93,7 +94,7 @@ export function createRuntime(opts: {
   const loaded = loadConfig({ path: opts.configPath });
   const dbPath = opts.dbPath ?? resolvePath(loaded, loaded.config.store.path);
   const log = opts.overrides?.log ?? consoleLogger(Boolean(opts.verbose));
-  const store = openSqliteStore(dbPath);
+  const store = opts.store ?? openSqliteStore(dbPath);
   const clock = opts.overrides?.clock ?? systemClock;
   const http = opts.overrides?.http ?? fetchHttpClient({ log, retryRateLimited: false });
   const perConnection = new Map<string, HttpClient>();

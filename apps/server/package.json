@@ -7,11 +7,13 @@
     ".": "./src/app.ts"
   },
   "dependencies": {
+    "@azure/storage-blob": "^12.34.0",
     "@footing/domain": "workspace:*",
     "@footing/ports": "workspace:*",
     "@footing/api-contract": "workspace:*",
     "@footing/config": "workspace:*",
     "@footing/store-sqlite": "workspace:*",
+    "@footing/handoff": "workspace:*",
     "@footing/identity-dev": "workspace:*",
     "@footing/identity-easyauth": "workspace:*",
     "@footing/web": "workspace:*",

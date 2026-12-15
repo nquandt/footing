@@ -80,7 +80,11 @@ Azure (container `artifacts`, managed identity).
 
 ## Backup and restore
 
-- Litestream replicates to Blob container `litestream`, snapshot every 24 h, retention 14 days.
-- Restore drill documented in the ops runbook and run before each phase goes live.
-- Writer lock: the server takes a 60 s renewable Blob lease on `litestream/footing.db.lock` at start;
-  if it can't, it refuses to start. This prevents two revisions writing during a bad deploy.
+- Litestream 0.5.18 replicates to Blob Storage through `@footing/handoff`; the VFS serves read-only copies.
+- The writer holds a renewable lease at `<path>/leader.lock`. At stop or handoff, the write gate waits for open
+  transactions, records a database handover mark, runs `litestream sync -wait`, writes the handover record and releases
+  the lease. A failed sync does not release it.
+- The first deploy from the old sidecar checks the 0.3 `generations/` layout and restores it with the pinned 0.3.13 binary
+  when the new path has no replica. It runs `PRAGMA integrity_check` before opening the writer; Litestream 0.5.18 then
+  replicates to the new path. The old replica remains untouched for manual cleanup after verification.
+- The server authenticates with `LITESTREAM_AZURE_ACCOUNT_KEY`; no storage role is added for database replication.
