@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.10.2
+
 - A failed read of a pull request state (for example a 403) waits `prPollMinutes` before the next read; before, the poller sent it again at each tick (about every 2 seconds).
 - docs/deploy.md: the GitHub App needs Pull requests: Read-only too (Footing reads the state of its draft pull requests).
 
