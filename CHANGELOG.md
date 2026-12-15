@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.10.0
+
 ### Added
 
 - A second store: sqliteless over Hrana (`packages/adapters/store-libsql`, `@libsql/client/web`), selected by
