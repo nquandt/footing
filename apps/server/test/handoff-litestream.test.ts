@@ -140,10 +140,7 @@ test.skipIf(!enabled)("the server handoff restores rows after a handover", async
     await close(first);
     await waitForWriter(secondHandoff);
     expect(
-      secondHandoff
-        .read()
-        .query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?")
-        .get(rowId),
+      secondHandoff.read().query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?").get(rowId),
     ).toEqual({ id: rowId });
     await close(second);
   } finally {
@@ -201,10 +198,7 @@ test.skipIf(!enabled)("the server imports a Litestream 0.3 replica", async () =>
     const importedHandoff = requireHandoff(imported.handoff);
     await waitForWriter(importedHandoff);
     expect(
-      importedHandoff
-        .read()
-        .query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?")
-        .get(rowId),
+      importedHandoff.read().query<{ id: string }, [string]>("SELECT id FROM connections WHERE id = ?").get(rowId),
     ).toEqual({ id: rowId });
     await close(imported);
     expect(await new LitestreamReplica(replicaOptions(newPath)).exists()).toBe(true);
