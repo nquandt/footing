@@ -5,6 +5,9 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- A failed read of a pull request state (for example a 403) waits `prPollMinutes` before the next read; before, the poller sent it again at each tick (about every 2 seconds).
+- docs/deploy.md: the GitHub App needs Pull requests: Read-only too (Footing reads the state of its draft pull requests).
+
 ## 0.10.1
 
 - The deploy takes `store.url` also from the environment variable `FOOTING_STORE_URL` when the profile has no `store`; the POC workflow passes the secret `FOOTING_STORE_URL` (docs/deploy.md, "The sqliteless store").

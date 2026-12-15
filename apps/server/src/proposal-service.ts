@@ -757,21 +757,30 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     return touch(p, "pr_open", { pr, error: null });
   }
 
+  // A failed read of a pull request waits prPollMinutes too (in memory), so a refused read (for example a 403
+  // of a GitHub App with no "Pull requests" permission) is not sent again at each tick.
+  const pullReadFailedAt = new Map<string, number>();
+
   async function trackPullRequests() {
     const now = deps.now();
     const open = await deps.store.tx((u) => u.proposals.list({ statuses: ["pr_open", "mismatch"] }));
     for (const p of open) {
       if (!p.pr) continue;
-      if (p.pr.checkedAt && Date.parse(p.pr.checkedAt) + settings.prPollMinutes * 60_000 > now.getTime()) continue;
+      const pollMs = settings.prPollMinutes * 60_000;
+      if (p.pr.checkedAt && Date.parse(p.pr.checkedAt) + pollMs > now.getTime()) continue;
+      const failedAt = pullReadFailedAt.get(p.id);
+      if (failedAt !== undefined && failedAt + pollMs > now.getTime()) continue;
       const access = await repoAccess(p.repoId);
       if (!access?.pullState) continue;
       let state: PullRequestState | null;
       try {
         state = await access.pullState(p.pr.number);
       } catch (err) {
+        pullReadFailedAt.set(p.id, now.getTime());
         log("pull request read failed", { proposal: p.id, error: errText(err) });
         continue;
       }
+      pullReadFailedAt.delete(p.id);
       const pr = { ...p.pr, state: state ?? p.pr.state, checkedAt: iso(now) };
       if (state === "merged" || state === "closed") {
         const next = touch(p, state === "merged" ? "merged" : "closed", { pr });
