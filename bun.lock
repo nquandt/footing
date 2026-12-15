@@ -31,7 +31,7 @@
     },
     "apps/cli": {
       "name": "@footing/cli",
-      "version": "0.8.1",
+      "version": "0.9.0",
       "bin": {
         "footing": "./src/main.ts",
       },
@@ -89,7 +89,7 @@
     },
     "apps/web": {
       "name": "@footing/web",
-      "version": "0.8.1",
+      "version": "0.9.0",
       "dependencies": {
         "@footing/api-contract": "workspace:*",
         "@tanstack/react-query": "^5.108.7",
