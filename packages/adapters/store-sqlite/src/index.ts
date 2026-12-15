@@ -245,12 +245,12 @@ export function openSqliteStore(path: string | Database, opts: { readonly?: bool
   const db = ownsDatabase
     ? new Database(path as string, opts.readonly ? { readonly: true } : { create: true })
     : (path as Database);
+  db.run("PRAGMA busy_timeout = 5000");
   if (ownsDatabase && !opts.readonly) {
     db.run("PRAGMA journal_mode = WAL");
     db.run("PRAGMA synchronous = NORMAL");
   }
   db.run("PRAGMA foreign_keys = ON");
-  db.run("PRAGMA busy_timeout = 5000");
   if (ownsDatabase && !opts.readonly) migrate(db);
 
   // Own statement cache (not db.query's): close() finalizes every statement it made, so the file is

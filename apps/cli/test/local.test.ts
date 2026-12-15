@@ -134,14 +134,18 @@ interface CliOptions {
   git?: FakeGit;
   script?: Turn;
   suffix?: string;
+  cwd?: string;
 }
 async function cli(args: string[], o: CliOptions) {
+  const cwd = o.cwd ?? fresh("cwd");
+  mkdirSync(cwd, { recursive: true });
   const lines: string[] = [];
   const stderr: string[] = [];
   const turns: HarnessTurn[] = [];
   let n = 0;
   const code = await main(args, undefined, {
     home: o.home,
+    cwd,
     harness: harness(turns, o.script ?? reader),
     env: {},
     stderr: { isTTY: false, write: (t: string) => stderr.push(t) },
@@ -255,6 +259,24 @@ describe("footing --version and the embedded assets", () => {
 });
 
 describe("footing judge <path>", () => {
+  test("ignores a config in process.cwd() and stores the database in the test home", async () => {
+    const { git, checkout, home } = fakeCheckout();
+    const processCwd = process.cwd();
+    const configCwd = fresh("config-cwd");
+    const otherDb = join(configCwd, "other.db");
+    mkdirSync(configCwd, { recursive: true });
+    writeFileSync(join(configCwd, "footing.config.yaml"), `store:\n  path: ${JSON.stringify(otherDb)}\n`);
+    process.chdir(configCwd);
+    try {
+      const result = await cli(["judge", checkout], { home, git });
+      expect(result.code).toBe(0);
+      expect(existsSync(join(home, "footing.db"))).toBe(true);
+      expect(existsSync(otherDb)).toBe(false);
+    } finally {
+      process.chdir(processCwd);
+    }
+  });
+
   test("real git: grades the last commit with one reader run, saves the results, leaves the checkout as it was", () => {
     const { code, text, stderr, turns, out, worktrees, status } = realJudged();
     expect(text).toContain("pass    agents-md.accurate  score 1");
@@ -297,8 +319,11 @@ describe("footing judge <path>", () => {
     const { git, checkout, home, dir } = fakeCheckout();
     const ctrlC = new AbortController();
     const lines: string[] = [];
+    const cwd = fresh("cwd");
+    mkdirSync(cwd, { recursive: true });
     const code = await main(["judge", checkout, "--rejudge", "--out", join(dir, "judge-cancel")], undefined, {
       home,
+      cwd,
       env: {},
       exec: git.exec,
       stderr: { isTTY: false, write: () => true },

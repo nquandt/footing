@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Two Footing CLI runs at the same time in one repository no longer fail with "database is locked".
+
 ## 0.10.2
 
 - The GitHub App installation token asks for Pull requests: read too, so Footing can read the state of its draft pull requests (before, every token had Contents and Metadata only, and each read got 403). An App without that permission still gets a token for Contents and Metadata.
