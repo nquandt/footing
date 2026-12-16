@@ -40,6 +40,7 @@ function proposal(id: string, patch: Partial<ProposalDto> = {}): ProposalDto {
     noChange: null,
     verification: null,
     waiting: null,
+    sessionUrl: null,
     stillToDo: [],
     files: [],
     leftOut: [],

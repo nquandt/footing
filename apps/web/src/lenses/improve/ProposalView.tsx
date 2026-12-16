@@ -42,7 +42,17 @@ export function ProposalView() {
           {p.repoName} · {p.topicTitle}
         </span>
       </div>
-      <p className="small muted">{owner}</p>
+      <p className="small muted">
+        {owner}
+        {p.sessionUrl && (
+          <>
+            {" · "}
+            <a href={p.sessionUrl} target="_blank" rel="noreferrer">
+              Watch the agent in Sand
+            </a>
+          </>
+        )}
+      </p>
       <p className="proposal-progress" aria-live={statusTone(p.status) === "busy" ? "polite" : undefined}>
         {p.waiting ? "The agent asked a question and waits for the answer." : status.next}
       </p>

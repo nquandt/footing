@@ -257,6 +257,8 @@ export const AgentRun = z.looseObject({
   callback: z.looseObject({ url: z.string() }).optional(),
   /** Resumes so far (at most 2). */
   resumes: z.int().min(0),
+  /** The Sand session of the run; `url` when the host knows Sand's web app (Agent Plane `SAND_WEB_URL`). */
+  session: z.looseObject({ id: z.string(), url: z.string().nullable() }).nullable().optional(),
   /** A run with `questions.route: owner`: the open questions while it waits for its person (null: it does not wait). */
   questions: z
     .looseObject({

@@ -238,6 +238,8 @@ interface SetupOptions {
   defaultOwners?: string[];
   /** The repository's files at the base commit (default: a README). */
   base?: Record<string, string>;
+  /** Sand's web app, for the session link of a run. */
+  sandWebUrl?: string;
 }
 
 const goodDraft = (): FakeOutcome => ({
@@ -258,6 +260,7 @@ async function setup(opts: SetupOptions = {}) {
     clock,
     agents: [FOOTING_AGENT],
     features: opts.features ?? [...FEATURES],
+    ...(opts.sandWebUrl ? { sandWebUrl: opts.sandWebUrl } : {}),
     script: (req, persona) => {
       if (persona.id === "author") return (opts.draft ?? goodDraft)(req);
       if (opts.publish) return opts.publish(req);
@@ -1202,5 +1205,33 @@ describe("drafts: questions to the engineer (Agent Plane questions.owner)", () =
     const discarded = await s.act(body.id, "discard");
     expect(discarded.body.status).toBe("discarded");
     expect(discarded.body.waiting).toBeNull();
+  });
+});
+
+describe("drafts: the link to the run's Sand session", () => {
+  test("the Draft keeps the https link of its run's session; the publish run's link replaces it", async () => {
+    const s = await setup({ sandWebUrl: "https://sand.example.test" });
+    const { body } = await s.start();
+    expect(body.sessionUrl).toBeNull();
+    await s.settle();
+    const ready = (await s.get(body.id)).body;
+    expect(ready.status).toBe("ready");
+    const draftRun = (await s.store.tx((u) => u.agentRuns.ofProposal(body.id)))[0];
+    expect(ready.sessionUrl).toBe(`https://sand.example.test/s/sess_${draftRun?.externalRunId}`);
+    await s.act(body.id, "apply");
+    await s.settle();
+    const runs = await s.store.tx((u) => u.agentRuns.ofProposal(body.id));
+    expect((await s.get(body.id)).body.sessionUrl).toBe(`https://sand.example.test/s/sess_${runs[1]?.externalRunId}`);
+  });
+
+  test("no link when the host gives none, or a link that is not https", async () => {
+    const none = await setup();
+    const a = await none.start();
+    await none.settle();
+    expect((await none.get(a.body.id)).body.sessionUrl).toBeNull();
+    const plain = await setup({ sandWebUrl: "http://sand.example.test" });
+    const b = await plain.start();
+    await plain.settle();
+    expect((await plain.get(b.body.id)).body.sessionUrl).toBeNull();
   });
 });
