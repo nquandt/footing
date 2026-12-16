@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- The Draft page links to the Sand session of its run ("Watch the agent in Sand"), when the agent host gives the link (Agent Plane `session.url`). The proposal keeps the https link of its last run (`sessionUrl`). This is the first step of the embedded session view.
+
 ## 0.12.0
 
 - The Draft agent can ask the engineer (Agent Plane `questions.owner`, on-behalf-of Drafts only). The Draft then shows "The agent waits for your answer" with the question, its options and a text box; the person who started the Draft answers (`POST /api/v1/proposals/{id}:answer`) and the same run goes on. The Draft waits up to 7 days; while it waits, Footing does not give up on the run at its deadline. Without the feature, the agent decides as before.

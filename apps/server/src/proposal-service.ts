@@ -732,7 +732,19 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
   }
 
   /** Records what the host said about a run; a terminal run ends its proposal step. */
+  /** Keep the link to the run's Sand session on the proposal (an https link only), while the proposal is active. */
+  async function syncSession(r: AgentRunRecord, run: AgentRun) {
+    const url = run.session?.url;
+    if (!url || !/^https:\/\/[^\s]+$/.test(url) || url.length > 500) return;
+    await deps.store.tx(async (u) => {
+      const p = await u.proposals.get(r.proposalId);
+      if (!p || (p.status !== "drafting" && p.status !== "applying") || p.sessionUrl === url) return;
+      await u.proposals.put({ ...p, sessionUrl: url, updatedAt: iso(deps.now()) });
+    });
+  }
+
   async function settle(r: AgentRunRecord, run: AgentRun, retryAfterMs?: number) {
+    await syncSession(r, run);
     const now = deps.now();
     const base: AgentRunRecord = {
       ...r,

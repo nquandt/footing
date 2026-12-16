@@ -525,6 +525,8 @@ export const ProposalDto = z.object({
   verification: DraftVerification.nullable(),
   /** The agent's open questions while the Draft waits for the engineer; null when it does not wait. */
   waiting: DraftWaiting.nullable(),
+  /** The Sand session of the last run, in Sand's web app; null when the agent host gives no link. */
+  sessionUrl: z.string().nullable(),
   stillToDo: z.array(z.string()),
   files: z.array(ProposalFileDto),
   leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),

@@ -96,6 +96,8 @@ export interface FakeAgentRunOptions {
   retryAfterMs?: number;
   /** Days a run is kept after it ends (`expiresAt`; default 7). */
   retentionDays?: number;
+  /** Sand's web app: a started run gets `session` `{ id: "sess_<run id>", url: "<sandWebUrl>/s/<id>" }`. Absent: no session. */
+  sandWebUrl?: string;
 }
 
 /** Agent Plane's features today: every feature but `identity.on-behalf-of` (R-7). A test of a person's run lists it. */
@@ -314,6 +316,9 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
       expiresAt: term ? iso(term.at + retentionMs) : null,
       ...(r.req.callback ? { callback: { url: r.req.callback.url } } : {}),
       resumes: resumed,
+      ...(opts.sandWebUrl && started
+        ? { session: { id: `sess_${r.id}`, url: `${opts.sandWebUrl}/s/sess_${r.id}` } }
+        : {}),
       ...(r.req.questions?.route === "owner"
         ? { questions: { route: "owner", waiting: !term && waitingAt(r, t) ? waitingOf(r) : null } }
         : {}),
