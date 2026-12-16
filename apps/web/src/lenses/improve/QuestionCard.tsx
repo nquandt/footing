@@ -26,6 +26,7 @@ export function QuestionCard({ proposal, canAnswer }: { proposal: ProposalDto; c
           canAnswer={canAnswer}
           busy={answer.isPending}
           onAnswer={(text) => answer.mutate({ id: proposal.id, questionId: q.id, answer: text })}
+          onAnswers={(texts) => answer.mutate({ id: proposal.id, questionId: q.id, answers: texts })}
         />
       ))}
       {answer.isError && (
@@ -42,10 +43,13 @@ function QuestionForm(props: {
   canAnswer: boolean;
   busy: boolean;
   onAnswer: (text: string) => void;
+  onAnswers: (texts: string[]) => void;
 }) {
-  const { question: q, canAnswer, busy, onAnswer } = props;
+  const { question: q, canAnswer, busy, onAnswer, onAnswers } = props;
   const [text, setText] = useState("");
   const field = `answer-${q.id}`;
+  if (q.parts)
+    return <PartsForm question={q} parts={q.parts} canAnswer={canAnswer} busy={busy} onAnswers={onAnswers} />;
   return (
     <div className="question">
       <p>
@@ -85,5 +89,79 @@ function QuestionForm(props: {
         q.options.length > 0 && <p className="small muted">Options: {q.options.join(" · ")}</p>
       )}
     </div>
+  );
+}
+
+type Part = NonNullable<Question["parts"]>[number];
+
+/** A question with several parts: one answer for each part (a choice, or free text), sent together. */
+function PartsForm(props: {
+  question: Question;
+  parts: Part[];
+  canAnswer: boolean;
+  busy: boolean;
+  onAnswers: (texts: string[]) => void;
+}) {
+  const { question: q, parts, canAnswer, busy, onAnswers } = props;
+  const [values, setValues] = useState<string[]>(() => parts.map(() => ""));
+  const set = (n: number, v: string) => setValues((cur) => cur.map((x, i) => (i === n ? v : x)));
+  const complete = values.every((v) => v.trim() !== "");
+  return (
+    <form
+      className="question"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (complete) onAnswers(values.map((v) => v.trim()));
+      }}
+    >
+      <p>
+        <strong>{q.title}</strong>
+      </p>
+      {parts.map((part, n) => {
+        const id = `answer-${q.id}-${n}`;
+        return (
+          <div key={id}>
+            <label htmlFor={id} className="small">
+              {part.label}
+            </label>
+            {part.options.length > 0 && !part.allowOther ? (
+              <select id={id} disabled={!canAnswer || busy} value={values[n]} onChange={(e) => set(n, e.target.value)}>
+                <option value="">Choose</option>
+                {part.options.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <>
+                <input
+                  id={id}
+                  list={part.options.length > 0 ? `${id}-options` : undefined}
+                  disabled={!canAnswer || busy}
+                  maxLength={4000}
+                  value={values[n]}
+                  onChange={(e) => set(n, e.target.value)}
+                />
+                {part.options.length > 0 && (
+                  <datalist id={`${id}-options`}>
+                    {part.options.map((o) => (
+                      <option key={o} value={o} />
+                    ))}
+                  </datalist>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
+      {canAnswer && (
+        <div className="actions">
+          <button type="submit" disabled={busy || !complete}>
+            Send the answers
+          </button>
+        </div>
+      )}
+    </form>
   );
 }

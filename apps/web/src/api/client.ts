@@ -290,8 +290,8 @@ export function useProposalAction() {
 export function useProposalAnswer() {
   const refresh = useProposalRefresh();
   return useMutation({
-    mutationFn: ({ id, questionId, answer }: { id: string; questionId: string; answer: string }) =>
-      post<ProposalDto>(`/api/v1/proposals/${encodeURIComponent(id)}:answer`, { questionId, answer }),
+    mutationFn: ({ id, ...body }: { id: string; questionId: string; answer?: string; answers?: string[] }) =>
+      post<ProposalDto>(`/api/v1/proposals/${encodeURIComponent(id)}:answer`, body),
     onSuccess: refresh,
   });
 }
