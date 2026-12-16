@@ -39,6 +39,11 @@
       "maxItems": 10,
       "description": "What a person still has to do that the change cannot (settings outside the repo, TODOs left).",
       "items": { "type": "string", "maxLength": 500 }
+    },
+    "noChange": {
+      "type": "string",
+      "enum": ["outside-repo", "no-useful-change", "already-met"],
+      "description": "Set, with files [], when you make no change: the fix is outside the repository, no useful change is possible, or the repository already meets the practice. Say why in explanation."
     }
   }
 }

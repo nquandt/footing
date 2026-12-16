@@ -510,6 +510,8 @@ export const ProposalDto = z.object({
   definition: z.string(),
   title: z.string().nullable(),
   explanation: z.string().nullable(),
+  /** Why the agent made no change (status `no_change`), else null. */
+  noChange: z.enum(["outside-repo", "no-useful-change", "already-met"]).nullable(),
   stillToDo: z.array(z.string()),
   files: z.array(ProposalFileDto),
   leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),

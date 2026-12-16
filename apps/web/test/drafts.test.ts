@@ -37,6 +37,7 @@ function proposal(id: string, patch: Partial<ProposalDto> = {}): ProposalDto {
     definition: "footing-proposer@0.1.0",
     title: "Document the repo",
     explanation: "Explain the change.",
+    noChange: null,
     stillToDo: [],
     files: [],
     leftOut: [],

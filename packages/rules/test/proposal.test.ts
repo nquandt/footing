@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkProposal, checkSecrets, modeTree, type Topic, unifiedDiff } from "../src/index.ts";
+import { checkProposal, checkSecrets, modeTree, pathPolicy, type Topic, unifiedDiff } from "../src/index.ts";
 
 // The checks of a proposed change, shared by `footing propose` and the server's Draft: pure, no git.
 
@@ -159,5 +159,92 @@ describe("checkPushedTree", () => {
       "AGENTS.md: the pushed text is not the approved text",
       "README.md: changed, but not part of the approved change",
     ]);
+  });
+});
+
+describe("pathPolicy without proposalPaths (a Draft from any finding)", () => {
+  const open = topic({ id: "readme", proposalPaths: undefined });
+  const head = modeTree([
+    { path: "README.md", type: "blob" },
+    { path: "docs", type: "tree" },
+    { path: "docs/guide.md", type: "blob" },
+    { path: "link", type: "blob", mode: "120000" },
+    { path: "vendor", type: "blob", mode: "160000" },
+    { path: "notes.txt", type: "blob" },
+  ]);
+  const why = (p: string) => pathPolicy(open, head).why(p);
+
+  test("the agent chooses: any regular text path, new or at the base", () => {
+    expect(pathPolicy(open, head).listed).toBeNull();
+    for (const p of ["README.md", "docs/guide.md", "docs/new/setup.md", "src/app.ts", ".editorconfig"])
+      expect(why(p)).toBeNull();
+  });
+
+  test("refuses paths outside the repository or inside .git", () => {
+    expect(why("/etc/passwd")).toBe("not a repo-relative path");
+    expect(why("C:/x.txt")).toBe("not a repo-relative path");
+    expect(why("../outside")).toContain("`..`");
+    expect(why("docs/./x.md")).toContain("`.`");
+    expect(why("docs//x.md")).toContain("empty");
+    expect(why(".git/config")).toBe("inside .git");
+    expect(why("sub/.GIT/hooks/pre-commit")).toBe("inside .git");
+  });
+
+  test("refuses CI, code owners and .gitmodules unless the practice lists them", () => {
+    expect(why(".github/workflows/ci.yml")).toContain("a CI workflow");
+    expect(why(".github/actions/setup/action.yml")).toContain("a CI workflow");
+    expect(why("azure-pipelines.yml")).toContain("a CI pipeline");
+    expect(why("build/azure-pipelines.release.yaml")).toContain("a CI pipeline");
+    expect(why(".azure-pipelines/ci.yml")).toContain("a CI pipeline");
+    expect(why(".gitlab-ci.yml")).toContain("a CI pipeline");
+    expect(why("CODEOWNERS")).toContain("a code owners file");
+    expect(why(".github/CODEOWNERS")).toContain("a code owners file");
+    expect(why(".gitmodules")).toContain("a Git file");
+    const listed = topic({ id: "ci", proposalPaths: [".github/workflows/ci.yml"] });
+    expect(pathPolicy(listed, head).why(".github/workflows/ci.yml")).toBeNull();
+    expect(pathPolicy(listed, head).why("README.md")).toContain("not one of the files this practice may change");
+  });
+
+  test("refuses a link, a submodule, a file in the way and a case-only clash", () => {
+    expect(why("link")).toContain("not a regular file");
+    expect(why("vendor")).toContain("not a regular file");
+    expect(why("notes.txt/x.md")).toBe("notes.txt is not a folder at the base");
+    expect(why("readme.md")).toBe("differs only in case from README.md at the base");
+    expect(why("Docs/x.md")).toBe("differs only in case from docs at the base");
+  });
+
+  test("checkProposal: open paths pass with the same checks and limits", async () => {
+    const r = await checkProposal({
+      topic: open,
+      tree: head,
+      files: [
+        { path: "docs/setup.md", reason: "r", content: "# Setup\n" },
+        { path: ".github/workflows/ci.yml", reason: "the README said so", content: "on: push\n" },
+      ],
+      notes: "",
+      before: base({}),
+    });
+    expect(r.problems).toEqual([]);
+    expect(r.files.map((f) => f.path)).toEqual(["docs/setup.md"]);
+    expect(r.leftOut.map((l) => l.path)).toEqual([".github/workflows/ci.yml"]);
+
+    const many = await checkProposal({
+      topic: open,
+      tree: head,
+      files: Array.from({ length: 21 }, (_, i) => ({ path: `f${i}.md`, reason: "r", content: "x\n" })),
+      notes: "",
+      before: base({}),
+    });
+    expect(many.problems).toEqual(["21 files, more than 20"]);
+    expect(many.files).toEqual([]);
+
+    const secret = await checkProposal({
+      topic: open,
+      tree: head,
+      files: [{ path: "src/config.ts", reason: "r", content: `const k = "AKIA${"A".repeat(16)}";\n` }],
+      notes: "",
+      before: base({}),
+    });
+    expect(secret.problems[0]).toContain("an AWS access key");
   });
 });

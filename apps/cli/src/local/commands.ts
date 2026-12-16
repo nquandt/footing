@@ -34,13 +34,14 @@ import { footingHome, selfCommand } from "./home.ts";
 import { exec as defaultExec, type Exec, git } from "./proc.ts";
 import { type ProgressStream, runProgress } from "./progress.ts";
 import {
-  allowedPaths,
   checkCodeowners,
   checkNotes,
   checkSecrets,
   checkText,
   headTree,
   normalizePath,
+  type PathPolicy,
+  pathPolicy,
 } from "./proposal.ts";
 import { type LocalRepo, localGitOf, localRepo } from "./repo.ts";
 import { worktreeRunner } from "./worktree.ts";
@@ -442,12 +443,6 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     s.out(`unknown practice "${topic}": one of ${knownTopics(s.packs).join(", ")}`);
     return 2;
   }
-  try {
-    allowedPaths(topicDef, new Map()); // a topic with no proposalPaths: refused before any git process
-  } catch (err) {
-    s.out(`no proposal: ${err instanceof Error ? err.message : String(err)}`);
-    return 2;
-  }
   const notesProblem = checkNotes(topicDef, flags.notes);
   if (notesProblem) {
     s.out(notesProblem);
@@ -488,10 +483,10 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
     rt.store.close();
   }
   const head = await tree;
-  let allowed: string[];
+  let policy: PathPolicy;
   try {
     if ("error" in head) throw head.error;
-    allowed = allowedPaths(topicDef, head.entries);
+    policy = pathPolicy(topicDef, head.entries);
   } catch (err) {
     s.out(`no proposal: ${err instanceof Error ? err.message : String(err)}`);
     return 2;
@@ -526,7 +521,7 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
   try {
     const harness = await harnessFor(s, flags, o, flags.keep ? outDir : undefined);
     // The folders of the allowed files exist (Copilot's create tool does not make a folder).
-    if (!readOnly) for (const p of allowed) mkdirSync(dirname(join(repoDir, p)), { recursive: true });
+    if (!readOnly) for (const p of policy.listed ?? []) mkdirSync(dirname(join(repoDir, p)), { recursive: true });
     const runner = worktreeRunner({
       run: s.run,
       repoRoot: s.repo.root,
@@ -534,7 +529,7 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       shell: Boolean(flags.shell),
       existing: work,
       readOnly,
-      allowedPaths: allowed,
+      allowedPaths: policy.listed ?? undefined,
     });
     local = client(s, harness, runner, flags, o);
     const pack = source.pack.manifest.metadata;
@@ -549,7 +544,7 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       ...(flags.notes ? { notes: flags.notes.slice(0, 2000) } : {}),
     };
     s.out(
-      `proposing ${topic} for ${s.repo.root} from ${s.repo.head.slice(0, 7)} on ${branch} (runner ${s.runner}; files: ${allowed.join(", ")})`,
+      `proposing ${topic} for ${s.repo.root} from ${s.repo.head.slice(0, 7)} on ${branch} (runner ${s.runner}; files: ${policy.listed?.join(", ") ?? "the agent chooses"})`,
     );
     const { run: submitted } = await local.submit(
       {
@@ -577,11 +572,10 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       return run.status === "cancelled" ? 130 : 1;
     }
     const files = (out.files ?? []).map((f) => ({ ...f, path: normalizePath(f.path) }));
-    const allowedSet = new Set(allowed);
     // A file's `content`, when given, is its new text (the docker runner's copy is read-only, and an agent that
     // could not write a file may give it too): Footing writes the allowed ones.
     for (const f of files) {
-      if (typeof f.content !== "string" || !allowedSet.has(f.path)) continue;
+      if (typeof f.content !== "string" || policy.why(f.path)) continue;
       mkdirSync(dirname(join(repoDir, f.path)), { recursive: true });
       writeFileSync(join(repoDir, f.path), f.content);
     }
@@ -593,25 +587,24 @@ export async function proposeCmd(path: string, flags: LocalFlags, o: LocalOverri
       files: files.map(({ path, reason }) => ({ path, reason })),
       stillToDo: out.stillToDo ?? [],
     };
-    // Committed: the files the agent changed AND listed AND the topic's proposalPaths allow; nothing else.
+    // Committed: the files the agent changed AND listed AND the path policy allows; nothing else.
     await git(s.run, repoDir, ["add", "-A"]);
     const modes = await stagedModes(s.run, repoDir);
     const touched = [...modes.keys()];
     if (!touched.length) {
-      s.out(`no change${files.length ? ` (the agent listed ${files.map((f) => f.path).join(", ")})` : ""}`);
+      const why = (run.outputs as { noChange?: string }).noChange;
+      s.out(
+        `no change${why ? ` (${why})` : ""}${files.length ? ` (the agent listed ${files.map((f) => f.path).join(", ")})` : ""}`,
+      );
       if (proposal.explanation) s.out(proposal.explanation);
       return 0;
     }
     const listed = new Set(proposal.files.map((f) => f.path));
-    const keep = touched.filter((p) => listed.has(p) && allowedSet.has(p));
+    const keep = touched.filter((p) => listed.has(p) && !policy.why(p));
     const leftOut = touched.filter((p) => !keep.includes(p));
-    for (const p of leftOut) {
-      s.out(`left out: ${p} (${allowedSet.has(p) ? "changed, but not in the agent's files" : "not in proposalPaths"})`);
-    }
+    for (const p of leftOut) s.out(`left out: ${p} (${policy.why(p) ?? "changed, but not in the agent's files"})`);
     if (!keep.length) {
-      s.out(
-        `no commit: none of the changed files is both listed by the agent and in proposalPaths (${allowed.join(", ")})`,
-      );
+      s.out("no commit: none of the changed files is both listed by the agent and allowed");
       return 1;
     }
     const { problems, stat } = await checkStaged(s, repoDir, keep, modes, atHead, topic, flags.notes ?? "");

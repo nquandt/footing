@@ -19,6 +19,11 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; tone: Tone
     tone: "critical",
     next: "Footing's checks refused the draft, so nothing can be applied. Discard it and draft again.",
   },
+  no_change: {
+    label: "No change",
+    tone: "neutral",
+    next: "The agent made no change. The explanation below says why. You can draft again with notes.",
+  },
   failed: { label: "Failed", tone: "critical", next: "The run didn't finish. The error below says why." },
   applying: {
     label: "Opening pull request",
@@ -43,6 +48,13 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; tone: Tone
 };
 
 export const PROPOSAL_STATUSES = Object.keys(PROPOSAL_STATUS) as ProposalStatus[];
+
+/** Why the agent made no change, in words. */
+export const NO_CHANGE_REASON: Record<NonNullable<ProposalDto["noChange"]>, string> = {
+  "outside-repo": "The fix is outside the repository's files (a setting or a platform change).",
+  "already-met": "The repository already meets this practice at the assessed commit.",
+  "no-useful-change": "The agent found no useful change without more information.",
+};
 
 /** Statuses that still hold the suggestion: one per repo and practice at a time (the domain's active list). */
 export const ACTIVE_STATUSES: readonly ProposalStatus[] = [
