@@ -49,6 +49,42 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; tone: Tone
 
 export const PROPOSAL_STATUSES = Object.keys(PROPOSAL_STATUS) as ProposalStatus[];
 
+type Verification = NonNullable<ProposalDto["verification"]>;
+
+/** The verification of a Draft in one line: the checks run again with its files over the base commit. */
+export const VERIFY_RESULT: Record<Verification["result"], { label: string; tone: Tone; next: string }> = {
+  resolved: { label: "Resolves the finding", tone: "good", next: "Every checked check of this practice passes." },
+  partly_resolved: {
+    label: "Partly resolves the finding",
+    tone: "warn",
+    next: "Some checks of this practice still do not pass.",
+  },
+  unresolved: {
+    label: "Does not resolve the finding",
+    tone: "critical",
+    next: "No check of this practice changed. Discard it and draft again with notes.",
+  },
+  regressed: {
+    label: "Makes a check worse",
+    tone: "critical",
+    next: "A check that passed before does not pass with this change. Review it before you open a pull request.",
+  },
+  not_checked: {
+    label: "Not checked",
+    tone: "neutral",
+    next: "This practice's checks are judged; the judge does not run again for a Draft yet.",
+  },
+  failed: { label: "Check failed", tone: "warn", next: "Footing could not run the checks again. Review the diff." },
+};
+
+export const VERIFY_OUTCOME: Record<Verification["checks"][number]["outcome"], { label: string; tone: Tone }> = {
+  improved: { label: "Improved", tone: "good" },
+  regressed: { label: "Regressed", tone: "critical" },
+  unresolved: { label: "Unresolved", tone: "critical" },
+  unchanged: { label: "Unchanged", tone: "neutral" },
+  not_checked: { label: "Not checked (judged)", tone: "neutral" },
+};
+
 /** Why the agent made no change, in words. */
 export const NO_CHANGE_REASON: Record<NonNullable<ProposalDto["noChange"]>, string> = {
   "outside-repo": "The fix is outside the repository's files (a setting or a platform change).",

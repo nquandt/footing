@@ -1,4 +1,12 @@
-import { CheckStatus, LevelState, ProposalStatus, REASON_MAX, SuggestionState, Visibility } from "@footing/domain";
+import {
+  CheckStatus,
+  DraftVerification,
+  LevelState,
+  ProposalStatus,
+  REASON_MAX,
+  SuggestionState,
+  Visibility,
+} from "@footing/domain";
 import { z } from "zod";
 
 // HTTP contract shared by apps/server and apps/web (docs/specs/api.md). Phase 0.5: the inventory
@@ -512,6 +520,8 @@ export const ProposalDto = z.object({
   explanation: z.string().nullable(),
   /** Why the agent made no change (status `no_change`), else null. */
   noChange: z.enum(["outside-repo", "no-useful-change", "already-met"]).nullable(),
+  /** The checks run again with the Draft's files: improved, regressed, unresolved per check. */
+  verification: DraftVerification.nullable(),
   stillToDo: z.array(z.string()),
   files: z.array(ProposalFileDto),
   leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),

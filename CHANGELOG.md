@@ -10,6 +10,7 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 - The agent can answer "no change" with a reason (`noChange`: `outside-repo`, `already-met`, `no-useful-change`). The Draft is then "No change": it shows why, has nothing to publish, and the engineer can draft again with notes.
 - A practice fixed outside the repository still has no Draft; the refusal now says why.
 - The propose task is `footing-proposer@1.1.0` (additive input and output fields).
+- A Draft is verified before approval: the pack's deterministic checks run at the base commit and again with the Draft's files over it. The Draft page shows, per check, improved, regressed, unresolved or unchanged, and one result (resolves the finding, partly, does not, makes a check worse). Judged checks show "not checked" for now. A passing result is not approval: only "Open draft pull request" publishes.
 
 ## 0.10.3
 

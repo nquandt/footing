@@ -197,6 +197,18 @@ Two cases can't be settled before merge, and the page says so instead of promisi
 If the pack version changes while a PR is open, the PR check re-assesses with the new version and says
 what changed.
 
+<a id="verify"></a>
+**Built (2026-12-16): the deterministic part.** When a Draft passes Footing's file checks, the server runs
+the pack's deterministic checks twice over the same file source: at the base commit, and with the Draft's
+files laid over it (`apps/server/src/draft-verify.ts`). The connector and git facts of the snapshot hold for
+both runs, so a difference is the Draft's. Each check of the practice shows `improved`, `regressed`,
+`unresolved` or `unchanged`; a check of another practice shows only when the Draft improved or regressed it.
+The Draft's result is one of `resolved`, `partly_resolved`, `unresolved`, `regressed` (a regression wins),
+`not_checked` (only judged checks) or `failed` (the checks could not run; the Draft stays reviewable). The
+Draft page shows it above **Open draft pull request**. A passing result is not approval: only that action
+publishes. Not built yet: judged checks before and after with the same judge backend, model and rubric
+version (they show `not_checked`), and the revise loop above.
+
 ### Changes that need cleanup first
 
 Turning on lint or analyzer enforcement, nullable reference types, stricter type checking or a coverage

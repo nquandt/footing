@@ -76,6 +76,31 @@ export const ProposalPullRequest = z.object({
 });
 export type ProposalPullRequest = z.infer<typeof ProposalPullRequest>;
 
+/** One check before and after a Draft (docs/specs/improve-flow.md#verify). */
+export const VerifiedCheck = z.object({
+  checkId: z.string(),
+  title: z.string(),
+  /** A check of the Draft's practice (else another check that changed). */
+  ofTopic: z.boolean(),
+  before: z.string(),
+  after: z.string(),
+  /** `not_checked`: a judged check (it needs a judge run before and after). */
+  outcome: z.enum(["improved", "regressed", "unresolved", "unchanged", "not_checked"]),
+  /** The check's reason after the Draft. */
+  reason: z.string(),
+});
+export type VerifiedCheck = z.infer<typeof VerifiedCheck>;
+
+/** The checks run again with the Draft's files over the base commit: what review and approval show. */
+export const DraftVerification = z.object({
+  checkedAt: z.string(),
+  result: z.enum(["resolved", "partly_resolved", "unresolved", "regressed", "not_checked", "failed"]),
+  checks: z.array(VerifiedCheck),
+  /** Analyzer problems, or why the verification failed. */
+  problems: z.array(z.string()),
+});
+export type DraftVerification = z.infer<typeof DraftVerification>;
+
 export const Proposal = z.object({
   id: z.string(),
   repoId: z.string(),
@@ -98,6 +123,8 @@ export const Proposal = z.object({
   explanation: z.string().nullable(),
   /** Why the agent made no change (status `no_change`); null otherwise. Absent in a record from before 2026-12-16. */
   noChange: z.enum(["outside-repo", "no-useful-change", "already-met"]).nullable().optional(),
+  /** The checks run again with the Draft (status `ready`); absent in a record from before 2026-12-16. */
+  verification: DraftVerification.nullable().optional(),
   stillToDo: z.array(z.string()),
   files: z.array(ProposalFile),
   leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),

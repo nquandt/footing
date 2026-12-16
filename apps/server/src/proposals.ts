@@ -62,6 +62,7 @@ export function toProposalDto(
     title: p.title,
     explanation: p.explanation,
     noChange: p.noChange ?? null,
+    verification: p.verification ?? null,
     stillToDo: p.stillToDo,
     files: p.files.map((f) => ({
       path: f.path,
