@@ -13,6 +13,7 @@ import {
 import { fmtDateTime } from "../../ui/format.ts";
 import { Markdown } from "../../ui/Markdown.tsx";
 import { ErrorNote, Loading } from "../../ui/states.tsx";
+import { QuestionCard } from "./QuestionCard.tsx";
 
 const route = getRouteApi("/proposals/$proposalId");
 
@@ -43,8 +44,10 @@ export function ProposalView() {
       </div>
       <p className="small muted">{owner}</p>
       <p className="proposal-progress" aria-live={statusTone(p.status) === "busy" ? "polite" : undefined}>
-        {status.next}
+        {p.waiting ? "The agent asked a question and waits for the answer." : status.next}
       </p>
+
+      {p.waiting && <QuestionCard proposal={p} canAnswer={me.data?.userId === p.requestedBy} />}
 
       {p.verification && (
         <section className="card" aria-labelledby="verify-title">

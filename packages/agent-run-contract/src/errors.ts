@@ -14,6 +14,9 @@ export const ERROR_CODES = {
   not_found: { status: 404, retryable: false },
   method_not_allowed: { status: 405, retryable: false },
   idempotency_conflict: { status: 409, retryable: false },
+  // Answers to the agent's questions (Agent Plane 0.15.0, `questions.owner`).
+  invalid_answer: { status: 400, retryable: false },
+  not_open: { status: 409, retryable: false },
   unavailable: { status: 503, retryable: true },
   internal: { status: 500, retryable: true },
   // Run errors (`run.error.code`). The status is only used when a client reports one as an exception.
@@ -26,6 +29,8 @@ export const ERROR_CODES = {
   grant_required: { status: 403, retryable: true },
   login_required: { status: 409, retryable: true },
   policy_required: { status: 400, retryable: false },
+  // A run that asked its person and got no answer in 7 days (`questions.owner`).
+  unanswered: { status: 409, retryable: true },
 } as const satisfies Record<string, { status: number; retryable: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
@@ -52,6 +57,7 @@ export const RUN_ERROR_CODES = [
   "login_required",
   "policy_required",
   "forbidden",
+  "unanswered",
 ] as const satisfies readonly ErrorCode[];
 export type RunErrorCode = (typeof RUN_ERROR_CODES)[number];
 
@@ -67,6 +73,8 @@ export const REQUEST_ERROR_CODES = [
   "not_found",
   "method_not_allowed",
   "idempotency_conflict",
+  "invalid_answer",
+  "not_open",
   "unavailable",
   "internal",
 ] as const satisfies readonly ErrorCode[];

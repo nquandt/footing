@@ -129,6 +129,8 @@ export interface ProposalService {
   start(principal: Principal, repoId: string, body: { topicId: string; notes?: string }): Promise<Result<Proposal>>;
   apply(principal: Principal, id: string): Promise<Result<Proposal>>;
   discard(principal: Principal, id: string): Promise<Result<Proposal>>;
+  /** The engineer answers the author agent's open question; the same run goes on (Agent Plane `questions.owner`). */
+  answer(principal: Principal, id: string, body: { questionId: string; answer: string }): Promise<Result<Proposal>>;
   tick(): Promise<void>;
   get(id: string): Promise<{ proposal: Proposal; runs: AgentRunRecord[] } | null>;
   patch(proposal: Proposal): string;
@@ -349,6 +351,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
         repoId,
         topic: topic.id,
         correlationId: id,
+        questions: await questionsSupported(),
       });
     } catch (err) {
       return fail(400, "owner_not_supported", err instanceof Error ? err.message : String(err));
@@ -531,7 +534,102 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
   }
 
   function touch(p: Proposal, status: ProposalStatus, patch: Partial<Proposal> = {}): Proposal {
-    return { ...p, ...patch, status, updatedAt: iso(deps.now()) };
+    const next = { ...p, ...patch, status, updatedAt: iso(deps.now()) };
+    // Only a Draft in progress waits for the engineer.
+    if (status !== "drafting" && next.waiting) next.waiting = null;
+    return next;
+  }
+
+  // --------------------------------------------------------------------------- questions of the agent (R: questions.owner)
+
+  /** Does the agent host let a run ask its person? Read from `GET /v1/agents` (feature `questions.owner`), kept 10 minutes. */
+  let questionsFeature: { at: number; value: boolean } | null = null;
+  async function questionsSupported(): Promise<boolean> {
+    if (!deps.client || settings.owner !== "on-behalf-of") return false;
+    const now = deps.now().getTime();
+    if (questionsFeature && now - questionsFeature.at < 600_000) return questionsFeature.value;
+    let value = false;
+    try {
+      const agent = (await deps.client.agents()).find((a) => a.id === settings.agent);
+      value = Boolean(agent?.features?.includes("questions.owner")) && typeof deps.client.answer === "function";
+    } catch (err) {
+      log("propose: cannot read the agent features", { error: errText(err) });
+    }
+    questionsFeature = { at: now, value };
+    return value;
+  }
+
+  /** The open questions of a run as the Draft shows them; null when the run does not wait. */
+  function waitingOf(run: AgentRun): Proposal["waiting"] {
+    const w = run.questions?.waiting;
+    if (!w || w.questions.length === 0) return null;
+    return {
+      since: w.since,
+      questions: w.questions.map((q) => ({
+        id: q.id,
+        title: q.title.slice(0, 2000),
+        options: q.options.slice(0, 10).map((o) => o.slice(0, 500)),
+        allowOther: q.options.length === 0 || q.allowOther,
+      })),
+    };
+  }
+
+  const sameQuestions = (a: Proposal["waiting"], b: Proposal["waiting"]) =>
+    (a?.questions.map((q) => q.id).join() ?? "") === (b?.questions.map((q) => q.id).join() ?? "");
+
+  /** Keep the Draft's open questions in step with the run (a Draft in progress only). */
+  async function syncWaiting(r: AgentRunRecord, run: AgentRun) {
+    if (r.purpose !== "draft") return;
+    const waiting = waitingOf(run);
+    await deps.store.tx(async (u) => {
+      const p = await u.proposals.get(r.proposalId);
+      if (!p || p.status !== "drafting" || sameQuestions(p.waiting ?? null, waiting)) return;
+      const next = touch(p, "drafting", { waiting });
+      await u.proposals.put(next);
+      await audit(u, "footing", waiting ? "proposal.waiting" : "proposal.answered", next, {
+        run: run.id,
+        questions: waiting?.questions.length ?? 0,
+      });
+    });
+  }
+
+  async function answer(
+    principal: Principal,
+    id: string,
+    body: { questionId: string; answer: string },
+  ): Promise<Result<Proposal>> {
+    const p = await deps.store.tx((u) => u.proposals.get(id));
+    if (!p) return fail(404, "not_found", `no proposal ${id}`);
+    if (p.requestedBy !== principal.userId)
+      return fail(403, "not_requester", "Only the person who started this draft can answer the agent.");
+    const question = p.status === "drafting" ? p.waiting?.questions.find((q) => q.id === body.questionId) : undefined;
+    if (!question) return fail(409, "not_open", "The agent is not waiting for this answer any more. Reload the draft.");
+    if (!question.allowOther && !question.options.includes(body.answer))
+      return fail(400, "invalid_answer", `Choose one of: ${question.options.join(", ")}.`);
+    const client = deps.client;
+    if (!client?.answer) return fail(503, "agent_unavailable", "The agent host takes no answers.");
+    const runs = await deps.store.tx((u) => u.agentRuns.ofProposal(id));
+    const r = runs.filter((x) => x.purpose === "draft" && !isRunDone(x.status) && x.externalRunId).at(-1);
+    if (!r?.externalRunId) return fail(409, "not_open", "The draft has no run that waits.");
+    let run: AgentRun;
+    try {
+      run = await client.answer(r.externalRunId, body.questionId, {
+        clientRequestId: `${p.id}:${body.questionId}`.slice(0, 200),
+        values: [[body.answer]],
+      });
+    } catch (err) {
+      if (err instanceof AgentRunError && err.code === "not_open")
+        return fail(409, "not_open", "The agent is not waiting for this answer any more. Reload the draft.");
+      if (err instanceof AgentRunError && err.code === "invalid_answer")
+        return fail(400, "invalid_answer", err.message);
+      return fail(503, "agent_unavailable", `The agent host did not take the answer: ${errText(err)}`);
+    }
+    await deps.store.tx((u) =>
+      audit(u, principal.userId, "proposal.answer", p, { run: run.id, question: body.questionId }),
+    );
+    await settle(r, run);
+    const next = await deps.store.tx((u) => u.proposals.get(id));
+    return { ok: true, value: next ?? p };
   }
 
   // ------------------------------------------------------------------------------------------------ the poller
@@ -608,7 +706,10 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
 
   async function poll(client: AgentRunClient, r: AgentRunRecord) {
     const now = deps.now();
-    if (r.deadlineAt && now.getTime() > Date.parse(r.deadlineAt) + GIVE_UP_AFTER_DEADLINE_MS) {
+    // A Draft that waits for its engineer: the host stopped the deadline (it moves on after the answer).
+    const waits =
+      r.purpose === "draft" && Boolean((await deps.store.tx((u) => u.proposals.get(r.proposalId)))?.waiting);
+    if (!waits && r.deadlineAt && now.getTime() > Date.parse(r.deadlineAt) + GIVE_UP_AFTER_DEADLINE_MS) {
       if (r.externalRunId) await client.cancel(r.externalRunId).catch(() => {});
       await end(r, { status: "timed_out", errorCode: "timeout", errorMessage: "the run did not end by its deadline" });
       return;
@@ -641,6 +742,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       updatedAt: iso(now),
     };
     if (!isTerminal(run.status)) {
+      await syncWaiting(r, run);
       const pollCount = r.pollCount + 1;
       await deps.store.tx((u) =>
         u.agentRuns.put({
@@ -905,6 +1007,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     start,
     apply,
     discard,
+    answer,
     tick,
     get,
     patch,

@@ -39,6 +39,7 @@ function proposal(id: string, patch: Partial<ProposalDto> = {}): ProposalDto {
     explanation: "Explain the change.",
     noChange: null,
     verification: null,
+    waiting: null,
     stillToDo: [],
     files: [],
     leftOut: [],

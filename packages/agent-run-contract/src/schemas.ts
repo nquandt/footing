@@ -68,6 +68,12 @@ export type Identity = z.infer<typeof Identity>;
 export const Callback = z.object({ url: z.string().min(1).max(2048) }).strict();
 
 /**
+ * Who answers the agent's questions (feature `questions.owner`): `off` (the default; the agent decides) or `owner`,
+ * the run's person (`identity.subject`, else `requestedBy`). The run waits while a question is open.
+ */
+export const QuestionRoute = z.object({ route: z.enum(["off", "owner"]) }).strict();
+
+/**
  * The fields of the first contract that a run persona holds now: `prompt` is `invalid_request`, `skills` and
  * `output` are `unsupported_feature` (amendment 5).
  */
@@ -100,6 +106,7 @@ export const AgentRunRequest = z
     limits: RunLimitsRequest.optional(),
     identity: Identity.optional(),
     callback: Callback.optional(),
+    questions: QuestionRoute.optional(),
   })
   .strict();
 export type AgentRunRequest = z.input<typeof AgentRunRequest>;
@@ -201,6 +208,29 @@ export const RunLimits = z.looseObject({
   maxTurns: z.int().min(1).optional(),
 });
 
+/** One open question of the agent (Sand's request as Agent Plane shows it). */
+export const RunQuestion = z.looseObject({
+  id: z.string().min(1),
+  kind: z.string(),
+  title: z.string(),
+  options: z.array(z.string()).default([]),
+  /** True: a value that is not an option is valid (free text). */
+  allowOther: z.boolean().default(false),
+  /** The questions of a multi-question request, each with its own id, text and options. */
+  questions: z.array(z.unknown()).default([]),
+  form: z.unknown().optional(),
+  createdAt: z.string().optional(),
+});
+export type RunQuestion = z.infer<typeof RunQuestion>;
+
+/** The body of an answer: one value list for each question of the request, or values by question id or field name. */
+export interface RunAnswerBody {
+  /** 1 to 200 characters. A retry with the same id gets the first result. */
+  clientRequestId: string;
+  values?: string[][];
+  fields?: Record<string, string | string[]>;
+}
+
 export const AgentRun = z.looseObject({
   id: z.string().min(1),
   agent: z.string().min(1),
@@ -227,6 +257,13 @@ export const AgentRun = z.looseObject({
   callback: z.looseObject({ url: z.string() }).optional(),
   /** Resumes so far (at most 2). */
   resumes: z.int().min(0),
+  /** A run with `questions.route: owner`: the open questions while it waits for its person (null: it does not wait). */
+  questions: z
+    .looseObject({
+      route: z.string(),
+      waiting: z.looseObject({ since: z.string(), questions: z.array(RunQuestion) }).nullable(),
+    })
+    .optional(),
   /** The outputs that are set, each one valid. In every state, also `failed` (partial outputs). */
   outputs: z.record(z.string(), z.unknown()),
   /** Required outputs that are not set. */
@@ -248,6 +285,7 @@ export const FEATURES = [
   "wait",
   "callback",
   "resume",
+  "questions.owner",
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 

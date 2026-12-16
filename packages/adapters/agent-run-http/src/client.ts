@@ -11,6 +11,7 @@ import {
   ProblemSchema,
   type RunAnswer,
   RunPersona,
+  RunQuestion,
 } from "@footing/agent-run-contract";
 
 // AgentRunClient over HTTP (docs/specs/agent-tasks.md#port): any host of the Agent Run API. Agent Plane's
@@ -150,6 +151,26 @@ export function httpAgentRunClient(opts: HttpAgentRunOptions): AgentRunClient {
     async cancel(runId) {
       const res = await call("POST", `${runPath(runId)}/cancel`);
       return (await runAnswer(res, `POST /v1/runs/${runId}/cancel`)).run;
+    },
+    async answer(runId, questionId, body) {
+      const res = await call("POST", `${runPath(runId)}/questions/${encodeURIComponent(questionId)}`, {
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+      });
+      return (await runAnswer(res, `POST /v1/runs/${runId}/questions/${questionId}`)).run;
+    },
+    async questions(runId) {
+      const res = await call("GET", `${runPath(runId)}/questions`);
+      const body = (await res.json().catch(() => null)) as { questions?: unknown } | null;
+      const parsed = RunQuestion.array().safeParse(body?.questions);
+      if (!parsed.success) {
+        throw new AgentRunError(
+          "internal",
+          `GET /v1/runs/${runId}/questions: not a question list: ${parsed.error.message}`,
+          res.status,
+        );
+      }
+      return parsed.data;
     },
   };
 }

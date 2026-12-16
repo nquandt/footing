@@ -1021,3 +1021,13 @@ a.button-link {
 a.button-link:hover {
   border-color: var(--accent);
 }
+
+.question-card {
+  border-left: 4px solid var(--accent);
+}
+.question-card .question + .question {
+  margin-top: 1rem;
+}
+.question-card textarea {
+  width: 100%;
+}

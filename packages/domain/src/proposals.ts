@@ -101,6 +101,20 @@ export const DraftVerification = z.object({
 });
 export type DraftVerification = z.infer<typeof DraftVerification>;
 
+/** One open question of the author agent, as the engineer sees it (Agent Plane `questions.owner`). */
+export const DraftQuestion = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** Suggested answers; the engineer may also write one when `allowOther`. */
+  options: z.array(z.string()),
+  allowOther: z.boolean(),
+});
+export type DraftQuestion = z.infer<typeof DraftQuestion>;
+
+/** The agent waits for the engineer's answer (status `drafting`). */
+export const DraftWaiting = z.object({ since: z.string(), questions: z.array(DraftQuestion) });
+export type DraftWaiting = z.infer<typeof DraftWaiting>;
+
 export const Proposal = z.object({
   id: z.string(),
   repoId: z.string(),
@@ -125,6 +139,8 @@ export const Proposal = z.object({
   noChange: z.enum(["outside-repo", "no-useful-change", "already-met"]).nullable().optional(),
   /** The checks run again with the Draft (status `ready`); absent in a record from before 2026-12-16. */
   verification: DraftVerification.nullable().optional(),
+  /** The agent's open questions while the Draft waits for the engineer; null or absent when it does not wait. */
+  waiting: DraftWaiting.nullable().optional(),
   stillToDo: z.array(z.string()),
   files: z.array(ProposalFile),
   leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),
