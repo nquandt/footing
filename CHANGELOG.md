@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.12.2
+
 - A Draft question with sub-questions or form fields shows each part: one sub-question shows as the question with its options; several parts show one answer box (or choice) each, and `:answer` takes `answers` (one for each part, in order). Before, Footing showed the joined text with no options. Found in the POC test of the questions.
 
 ## 0.12.1

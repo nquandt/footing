@@ -190,7 +190,7 @@ any shell command; default: read and write files only), `--keep` (keep the run f
 ## Compatibility
 
 `GET /v1/version` (no sign-in) gives the deployed version, the API version of Footing (`/api/v1`) and what this
-version needs from the other products: `{ "version": "0.12.1", "api": 1, "requires": { "agentplane": { "version":
+version needs from the other products: `{ "version": "0.12.2", "api": 1, "requires": { "agentplane": { "version":
 ">=0.10.0", "api": 1 } } }` (`apps/server/src/version.ts`). `requires` is empty when the config has no agent host
 (`agent.client.kind: none`).
 
