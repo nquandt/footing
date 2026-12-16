@@ -1,5 +1,13 @@
 import { AgentRunError } from "./errors.ts";
-import type { AgentRun, AgentRunRequest, AgentSummary, RunLimitsRequest, RunPersona } from "./schemas.ts";
+import type {
+  AgentRun,
+  AgentRunRequest,
+  AgentSummary,
+  RunAnswerBody,
+  RunLimitsRequest,
+  RunPersona,
+  RunQuestion,
+} from "./schemas.ts";
 import { isTerminal } from "./schemas.ts";
 
 /** The time source of the contract's helpers; `@footing/ports`' `Clock` fits it. */
@@ -40,6 +48,13 @@ export interface AgentRunClient {
   artifact(runId: string, name: string): Promise<ArtifactBytes>;
   /** `POST /v1/runs/{id}/cancel`; idempotent. A run that ended stays as it ended. */
   cancel(runId: string): Promise<AgentRun>;
+  /**
+   * `POST /v1/runs/{id}/questions/{question}` (feature `questions.owner`): answer the agent's open question for the
+   * run's person. The first answer wins; a second is `not_open`. Absent on a host that has no questions.
+   */
+  answer?(runId: string, questionId: string, body: RunAnswerBody): Promise<AgentRun>;
+  /** `GET /v1/runs/{id}/questions`: the agent's open questions, read from the host now. */
+  questions?(runId: string): Promise<RunQuestion[]>;
 }
 
 export interface PollOptions {

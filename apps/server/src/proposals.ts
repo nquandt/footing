@@ -1,4 +1,5 @@
 import {
+  DraftAnswerBody,
   type DraftAvailability,
   type ProposalDto,
   ProposalListQuery,
@@ -63,6 +64,7 @@ export function toProposalDto(
     explanation: p.explanation,
     noChange: p.noChange ?? null,
     verification: p.verification ?? null,
+    waiting: p.waiting ?? null,
     stillToDo: p.stillToDo,
     files: p.files.map((f) => ({
       path: f.path,
@@ -181,17 +183,30 @@ export function proposalRoutes(app: Hono<Env>, deps: { store: Store; service: Pr
     return c.json(out);
   });
 
-  // Google-style custom methods: POST /api/v1/proposals/{id}:apply · :discard.
+  // Google-style custom methods: POST /api/v1/proposals/{id}:apply · :discard · :answer.
   app.post("/api/v1/proposals/:target", async (c) => {
     const target = c.req.param("target");
     const sep = target.lastIndexOf(":");
     const id = sep > 0 ? target.slice(0, sep) : "";
     const name = target.slice(sep + 1);
-    if (!id || (name !== "apply" && name !== "discard"))
+    if (!id || (name !== "apply" && name !== "discard" && name !== "answer"))
       return problem(404, "Not found", `no proposal method ${target}`);
     const principal = c.get("principal");
     if (!principal.roles.includes("contributor"))
       return problem(403, "Forbidden", "changing a proposal needs the contributor role", "not_contributor");
+    if (name === "answer") {
+      const parsed = DraftAnswerBody.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success)
+        return problem(
+          400,
+          "Bad request",
+          parsed.error.issues.map((i) => `${i.path.join(".") || "(body)"}: ${i.message}`).join("; "),
+          "invalid_body",
+        );
+      const answered = await svc.answer(principal, id, parsed.data);
+      if (!answered.ok) return fromFailure(answered);
+      return c.json(await dto(answered.value, principal), 200);
+    }
     const out = name === "apply" ? await svc.apply(principal, id) : await svc.discard(principal, id);
     if (!out.ok) return fromFailure(out);
     return c.json(await dto(out.value, principal), name === "apply" ? 202 : 200);

@@ -14,8 +14,10 @@ import {
   type ParsedAgentRunRequest,
   parseRunRequest,
   type RunAnswer,
+  type RunAnswerBody,
   type RunErrorCode,
   type RunPersona,
+  type RunQuestion,
   type RunStatus,
   type Usage,
   validateJson,
@@ -73,6 +75,11 @@ export interface FakeOutcome {
   };
   /** A lost session: `resuming` from `atMs` (after the start) for `forMs`, then running again. */
   resume?: { atMs: number; forMs: number };
+  /**
+   * A run with `questions.route: owner`: the agent asks at `atMs` (before the end) and the run waits for the answer.
+   * The time waited moves the end and the deadline on (Agent Plane stops the deadline while a run waits).
+   */
+  ask?: { atMs: number; questions: Array<Pick<RunQuestion, "id" | "title"> & Partial<RunQuestion>> };
 }
 
 export type FakeScript = (req: ParsedAgentRunRequest, persona: FakePersona) => FakeOutcome;
@@ -106,6 +113,8 @@ interface StoredRun {
   startAt: number;
   finishAt: number;
   cancelledAt: number | null;
+  /** When the person answered the agent's question (`outcome.ask`); null before. */
+  answeredAt: number | null;
 }
 
 export interface FakeAgentRunClient extends AgentRunClient {
@@ -113,6 +122,8 @@ export interface FakeAgentRunClient extends AgentRunClient {
   readonly submitted: ParsedAgentRunRequest[];
   /** Every call, as `method runId?`, for assertions. */
   readonly calls: string[];
+  /** The answers taken, in order. */
+  readonly answered: { runId: string; questionId: string; body: RunAnswerBody }[];
 }
 
 function canonical(v: unknown): string {
@@ -165,6 +176,7 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
   const keys = new Map<string, { digest: string; runId: string }>();
   const submitted: ParsedAgentRunRequest[] = [];
   const calls: string[] = [];
+  const answered: { runId: string; questionId: string; body: RunAnswerBody }[] = [];
   let seq = 0;
 
   const now = () => opts.clock.now().getTime();
@@ -194,11 +206,30 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
     };
   }
 
-  /** The sets that happened by `t`: scripted `sets`, then `outputs` just before the end. */
+  /** The ask of a run that may ask (`outcome.ask` and the route `owner`), else null. */
+  const askOf = (r: StoredRun) => (r.outcome.ask && r.req.questions?.route === "owner" ? r.outcome.ask : null);
+
+  /** The time the run waited for its person by `t` (it grows while the question is open). */
+  function heldMs(r: StoredRun, t: number): number {
+    const ask = askOf(r);
+    if (!ask) return 0;
+    const at = r.startAt + ask.atMs;
+    return t < at ? 0 : (r.answeredAt ?? t) - at;
+  }
+
+  /** True while the agent's question is open at `t`. */
+  function waitingAt(r: StoredRun, t: number): boolean {
+    const ask = askOf(r);
+    return !!ask && r.cancelledAt === null && r.answeredAt === null && t >= r.startAt + ask.atMs;
+  }
+
+  /** The sets that happened by `t`: scripted `sets`, then `outputs` just before the end. A wait moves the later ones. */
   function setsBy(r: StoredRun, t: number): FakeSet[] {
-    const end = r.finishAt - r.startAt;
+    const held = heldMs(r, t);
+    const askAt = askOf(r)?.atMs ?? Number.POSITIVE_INFINITY;
+    const end = r.finishAt - r.startAt + held;
     const all = [
-      ...(r.outcome.sets ?? []),
+      ...(r.outcome.sets ?? []).map((s) => (s.atMs >= askAt ? { ...s, atMs: s.atMs + held } : s)),
       ...Object.entries(r.outcome.outputs ?? {}).map(([field, value]) => ({ atMs: end, field, value })),
     ].sort((a, b) => a.atMs - b.atMs);
     return all.filter((s) => r.startAt + s.atMs <= t);
@@ -225,18 +256,21 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
 
   function terminalOf(r: StoredRun): { status: RunStatus; at: number } | null {
     const t = now();
-    const deadline = r.createdAt + r.timeoutSeconds * 1000;
+    const held = heldMs(r, t);
+    const deadline = r.createdAt + r.timeoutSeconds * 1000 + held;
+    const finishAt = r.finishAt + held;
     if (r.cancelledAt !== null) return { status: "cancelled", at: r.cancelledAt };
-    if (r.finishAt > deadline && t >= deadline) return { status: "timed_out", at: deadline };
-    if (r.finishAt > deadline || t < r.finishAt) return null;
-    const state = outputState(r, r.finishAt);
+    if (waitingAt(r, t)) return null;
+    if (finishAt > deadline && t >= deadline) return { status: "timed_out", at: deadline };
+    if (finishAt > deadline || t < finishAt) return null;
+    const state = outputState(r, finishAt);
     const ok = !r.outcome.error && state.missing.length === 0 && Object.keys(state.invalid).length === 0;
-    return { status: ok ? "succeeded" : "failed", at: r.finishAt };
+    return { status: ok ? "succeeded" : "failed", at: finishAt };
   }
 
   function failure(r: StoredRun): { code: string; message: string } {
     if (r.outcome.error) return r.outcome.error;
-    const state = outputState(r, r.finishAt);
+    const state = outputState(r, r.finishAt + heldMs(r, now()));
     if (Object.keys(state.invalid).length > 0) {
       return { code: "output_invalid", message: `invalid outputs: ${Object.keys(state.invalid).join(", ")}` };
     }
@@ -274,11 +308,15 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
       createdAt: iso(r.createdAt),
       startedAt: started ? iso(r.startAt) : null,
       finishedAt: term ? iso(term.at) : null,
-      deadlineAt: iso(r.createdAt + r.timeoutSeconds * 1000),
+      // Agent Plane moves the deadline on by the time waited when the answer comes.
+      deadlineAt: iso(r.createdAt + r.timeoutSeconds * 1000 + (r.answeredAt !== null ? heldMs(r, at) : 0)),
       updatedAt: iso(Math.max(...events)),
       expiresAt: term ? iso(term.at + retentionMs) : null,
       ...(r.req.callback ? { callback: { url: r.req.callback.url } } : {}),
       resumes: resumed,
+      ...(r.req.questions?.route === "owner"
+        ? { questions: { route: "owner", waiting: !term && waitingAt(r, t) ? waitingOf(r) : null } }
+        : {}),
       outputs: state.outputs,
       missing: state.missing,
       invalid: Object.entries(state.invalid).map(([field, problems]) => ({ field, problems })),
@@ -297,6 +335,20 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
       run.error = { code: "timeout", message: "limits.timeoutSeconds reached", retryable: true };
     }
     return run;
+  }
+
+  function waitingOf(r: StoredRun): { since: string; questions: RunQuestion[] } {
+    const ask = askOf(r) as NonNullable<FakeOutcome["ask"]>;
+    return {
+      since: iso(r.startAt + ask.atMs),
+      questions: ask.questions.map((q) => ({
+        kind: "question",
+        options: [],
+        allowOther: true,
+        questions: [],
+        ...q,
+      })),
+    };
   }
 
   function answer(r: StoredRun): RunAnswer {
@@ -326,6 +378,7 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
   return {
     submitted,
     calls,
+    answered,
     async agents() {
       calls.push("agents");
       return agents.map(summary);
@@ -417,6 +470,7 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
         startAt,
         finishAt: startAt + (outcome.runMs ?? 0),
         cancelledAt: null,
+        answeredAt: null,
       };
       runs.set(id, r);
       keys.set(idempotencyKey, { digest, runId: id });
@@ -436,6 +490,28 @@ export function fakeAgentRunClient(opts: FakeAgentRunOptions): FakeAgentRunClien
       const r = find(runId);
       if (!terminalOf(r)) r.cancelledAt = now();
       return view(r);
+    },
+    async answer(runId, questionId, body) {
+      calls.push(`answer ${runId} ${questionId}`);
+      const r = find(runId);
+      if (r.req.questions?.route !== "owner") {
+        throw new AgentRunError(
+          "not_open",
+          'the run does not take answers: it was made without questions.route "owner"',
+        );
+      }
+      const open = !terminalOf(r) && waitingAt(r, now()) ? waitingOf(r).questions : [];
+      if (!open.some((q) => q.id === questionId)) {
+        throw new AgentRunError("not_open", `the question "${questionId}" is not open`);
+      }
+      r.answeredAt = now();
+      answered.push({ runId, questionId, body });
+      return view(r);
+    },
+    async questions(runId) {
+      calls.push(`questions ${runId}`);
+      const r = find(runId);
+      return !terminalOf(r) && waitingAt(r, now()) ? waitingOf(r).questions : [];
     },
   };
 }

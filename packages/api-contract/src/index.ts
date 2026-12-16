@@ -1,6 +1,7 @@
 import {
   CheckStatus,
   DraftVerification,
+  DraftWaiting,
   LevelState,
   ProposalStatus,
   REASON_MAX,
@@ -522,6 +523,8 @@ export const ProposalDto = z.object({
   noChange: z.enum(["outside-repo", "no-useful-change", "already-met"]).nullable(),
   /** The checks run again with the Draft's files: improved, regressed, unresolved per check. */
   verification: DraftVerification.nullable(),
+  /** The agent's open questions while the Draft waits for the engineer; null when it does not wait. */
+  waiting: DraftWaiting.nullable(),
   stillToDo: z.array(z.string()),
   files: z.array(ProposalFileDto),
   leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),
@@ -663,3 +666,13 @@ export type ClaimAndDraftBody = z.infer<typeof ClaimAndDraftBody>;
 
 export const ClaimAndDraftResponse = z.object({ ownership: OwnershipDto, proposal: ProposalDto });
 export type ClaimAndDraftResponse = z.infer<typeof ClaimAndDraftResponse>;
+
+/** `POST /api/v1/proposals/{id}:answer`: the engineer answers the agent's open question. */
+export const DraftAnswerBody = z
+  .object({
+    questionId: z.string().min(1).max(200),
+    /** The answer: one of the options, or the engineer's own text when the question allows it. */
+    answer: z.string().trim().min(1).max(4000),
+  })
+  .strict();
+export type DraftAnswerBody = z.infer<typeof DraftAnswerBody>;

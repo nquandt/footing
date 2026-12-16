@@ -253,6 +253,60 @@ describe("runs", () => {
     expect(done.status).toBe("succeeded");
   });
 
+  test("questions.route owner: the run waits past its deadline for the answer, then the deadline moves on", async () => {
+    const clock = manualClock();
+    const client = fakeAgentRunClient({
+      clock,
+      agents: [agent],
+      script: () => ({
+        runMs: 60_000,
+        ask: { atMs: 10_000, questions: [{ id: "q1", title: "Which file?", options: ["README.md"] }] },
+        outputs: { commit: "9f1c2ab", summary: "s" },
+      }),
+    });
+    const { run } = await client.submit({ ...req, questions: { route: "owner" } }, { idempotencyKey: "k" });
+    expect(run.questions).toEqual({ route: "owner", waiting: null });
+    clock.advance(3_600_000);
+    const waiting = (await client.get(run.id)).run;
+    expect(waiting).toMatchObject({ status: "running", deadlineAt: run.deadlineAt });
+    expect(waiting.questions?.waiting).toMatchObject({
+      since: "2026-12-09T12:00:10.000Z",
+      questions: [{ id: "q1", title: "Which file?", options: ["README.md"], allowOther: true }],
+    });
+    expect((await client.questions?.(run.id))?.map((q) => q.id)).toEqual(["q1"]);
+    await expect(client.answer?.(run.id, "q2", { clientRequestId: "a-1", values: [["x"]] })).rejects.toThrow(
+      "not_open",
+    );
+    const answered = await client.answer?.(run.id, "q1", { clientRequestId: "a-1", values: [["README.md"]] });
+    expect(answered?.questions?.waiting).toBeNull();
+    expect(Date.parse(answered?.deadlineAt as string) - Date.parse(run.deadlineAt)).toBe(3_600_000 - 10_000);
+    await expect(client.answer?.(run.id, "q1", { clientRequestId: "a-2", values: [["x"]] })).rejects.toThrow(
+      "not_open",
+    );
+    const done = await waitForRun(client, run.id, { clock, sleep: clock.sleep, timeoutMs: 3_600_000 });
+    expect(done.status).toBe("succeeded");
+  });
+
+  test("without the route, a scripted ask does nothing and the run takes no answers", async () => {
+    const clock = manualClock();
+    const client = fakeAgentRunClient({
+      clock,
+      agents: [agent],
+      script: () => ({
+        runMs: 60_000,
+        ask: { atMs: 10_000, questions: [{ id: "q1", title: "?" }] },
+        outputs: { commit: "9f1c2ab", summary: "s" },
+      }),
+    });
+    const { run } = await client.submit(req, { idempotencyKey: "k" });
+    expect(run.questions).toBeUndefined();
+    await expect(client.answer?.(run.id, "q1", { clientRequestId: "a-1", values: [["x"]] })).rejects.toThrow(
+      "not_open",
+    );
+    clock.advance(60_000);
+    expect((await client.get(run.id)).run.status).toBe("succeeded");
+  });
+
   test("past the deadline: timed_out with the partial outputs", async () => {
     const clock = manualClock();
     const client = fakeAgentRunClient({

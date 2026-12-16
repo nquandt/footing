@@ -517,6 +517,22 @@
               "url"
             ],
             "additionalProperties": false
+          },
+          "questions": {
+            "type": "object",
+            "properties": {
+              "route": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "owner"
+                ]
+              }
+            },
+            "required": [
+              "route"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -654,6 +670,86 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "questions": {
+            "type": "object",
+            "properties": {
+              "route": {
+                "type": "string"
+              },
+              "waiting": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "since": {
+                        "type": "string"
+                      },
+                      "questions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "options": {
+                              "default": [],
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowOther": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "questions": {
+                              "default": [],
+                              "type": "array",
+                              "items": {}
+                            },
+                            "form": {},
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "options",
+                            "allowOther",
+                            "questions"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      }
+                    },
+                    "required": [
+                      "since",
+                      "questions"
+                    ],
+                    "additionalProperties": {}
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "route",
+              "waiting"
+            ],
+            "additionalProperties": {}
           },
           "outputs": {
             "type": "object",
@@ -1083,6 +1179,8 @@
               "not_found",
               "method_not_allowed",
               "idempotency_conflict",
+              "invalid_answer",
+              "not_open",
               "unavailable",
               "internal",
               "no_output",
@@ -1092,7 +1190,8 @@
               "cancelled",
               "grant_required",
               "login_required",
-              "policy_required"
+              "policy_required",
+              "unanswered"
             ]
           },
           "errors": {

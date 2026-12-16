@@ -72,6 +72,8 @@ export interface ProposeRunOptions {
   repoId: string;
   topic: string;
   correlationId?: string;
+  /** Let the agent ask the run's person and wait (Agent Plane `questions.owner`). Draft runs only. */
+  questions?: boolean;
 }
 
 function request(purpose: "draft" | "apply", input: unknown, o: ProposeRunOptions): AgentRunRequest {
@@ -91,6 +93,7 @@ function request(purpose: "draft" | "apply", input: unknown, o: ProposeRunOption
   if (o.requestedBy && UUID.test(o.requestedBy)) req.requestedBy = `user:${o.requestedBy.toLowerCase()}`;
   if (o.correlationId) req.correlationId = o.correlationId;
   if (o.timeoutSeconds) req.limits = { timeoutSeconds: o.timeoutSeconds };
+  if (o.questions && (req.identity?.mode === "on-behalf-of" || req.requestedBy)) req.questions = { route: "owner" };
   return req;
 }
 

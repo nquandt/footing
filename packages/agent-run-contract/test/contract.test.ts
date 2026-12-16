@@ -328,6 +328,8 @@ test("error codes: Agent Plane's request codes and the run codes", () => {
     "not_found",
     "method_not_allowed",
     "idempotency_conflict",
+    "invalid_answer",
+    "not_open",
     "unavailable",
     "internal",
   ]);
@@ -342,6 +344,7 @@ test("error codes: Agent Plane's request codes and the run codes", () => {
     "login_required",
     "policy_required",
     "forbidden",
+    "unanswered",
   ]);
   expect(ERROR_CODES.invalid_input).toEqual({ status: 400, retryable: false });
   // A run for a person (Agent Plane 0.10.0): retryable as agentplane docs/runs.md says.

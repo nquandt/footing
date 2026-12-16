@@ -5,6 +5,10 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- The Draft agent can ask the engineer (Agent Plane `questions.owner`, on-behalf-of Drafts only). The Draft then shows "The agent waits for your answer" with the question, its options and a text box; the person who started the Draft answers (`POST /api/v1/proposals/{id}:answer`) and the same run goes on. The Draft waits up to 7 days; while it waits, Footing does not give up on the run at its deadline. Without the feature, the agent decides as before.
+- The author instructions have a "Questions" section: ask only when the answer changes the files, once and early, never for secrets.
+- The agent-run contract has the run's `questions` (route and open questions), the client methods `questions` and `answer`, and the codes `invalid_answer`, `not_open` and `unanswered`. The fake host can script a question (`ask`).
+
 ## 0.11.0
 
 - A Draft can start from any finding, not only from `agents-md` and `codeowners` (ADR-0022 amendment 2). A topic's `proposalPaths` are now an optional limit: without them, the agent chooses the files, and Footing keeps its checks (text, size, count, secrets) and never writes CI definitions, CODEOWNERS or `.gitmodules`. `footing propose` follows the same rules.

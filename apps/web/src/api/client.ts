@@ -286,6 +286,16 @@ export function useProposalAction() {
   });
 }
 
+/** Answer the author agent's open question; the same Draft run goes on. */
+export function useProposalAnswer() {
+  const refresh = useProposalRefresh();
+  return useMutation({
+    mutationFn: ({ id, questionId, answer }: { id: string; questionId: string; answer: string }) =>
+      post<ProposalDto>(`/api/v1/proposals/${encodeURIComponent(id)}:answer`, { questionId, answer }),
+    onSuccess: refresh,
+  });
+}
+
 /** Check titles and level names from the loaded rule packs. */
 export function usePackInfo() {
   const q = useRulePacks();

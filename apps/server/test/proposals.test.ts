@@ -1116,3 +1116,91 @@ describe("draft-verify", () => {
     expect(new TextDecoder().decode((await o.read("README.md")) as Uint8Array)).toBe("hello\n");
   });
 });
+
+describe("drafts: questions to the engineer (Agent Plane questions.owner)", () => {
+  const asking = (): FakeOutcome => ({
+    ...goodDraft(),
+    ask: {
+      atMs: 5000,
+      questions: [
+        { id: "q1", title: "Which command runs the tests?", options: ["bun test", "npm test"], allowOther: false },
+      ],
+    },
+  });
+  /** Ticks `n` times, moving the clock to each next poll. */
+  async function ticks(s: Awaited<ReturnType<typeof setup>>, n: number) {
+    for (let i = 0; i < n; i++) {
+      await s.service.tick();
+      const active = await s.store.tx((u) => u.agentRuns.active());
+      if (active.length === 0) return;
+      const next = Math.min(...active.map((r) => Date.parse(r.nextPollAt)));
+      s.clock.advance(Math.max(0, next - s.clock.now().getTime()) + 1);
+    }
+  }
+
+  test("the Draft waits with the question; only the engineer answers; the same run goes on and is checked", async () => {
+    const s = await setup({ draft: asking });
+    const { body } = await s.start();
+    await ticks(s, 6);
+    expect((s.client.submitted[0] as ParsedAgentRunRequest).questions).toEqual({ route: "owner" });
+    const waiting = (await s.get(body.id)).body;
+    expect(waiting.status).toBe("drafting");
+    expect(waiting.waiting?.questions).toEqual([
+      { id: "q1", title: "Which command runs the tests?", options: ["bun test", "npm test"], allowOther: false },
+    ]);
+    // Hours later, past the run's deadline: Footing does not give up while the Draft waits.
+    s.clock.advance(3 * 3_600_000);
+    await ticks(s, 3);
+    expect((await s.get(body.id)).body.status).toBe("drafting");
+    const answer = (questionId: string, text: string, user = "ada") =>
+      s.call<ProposalDto>(
+        `/api/v1/proposals/${body.id}:answer`,
+        { method: "POST", body: JSON.stringify({ questionId, answer: text }) },
+        user,
+      );
+    expect((await answer("q1", "bun test", "bob")).status).toBe(403);
+    expect((await answer("q1", "make test")).status).toBe(400);
+    expect((await answer("q2", "bun test")).status).toBe(409);
+    const answered = await answer("q1", "bun test");
+    expect(answered.status).toBe(200);
+    expect(answered.body.waiting).toBeNull();
+    expect(s.client.answered).toEqual([
+      {
+        runId: expect.any(String),
+        questionId: "q1",
+        body: { clientRequestId: `${body.id}:q1`, values: [["bun test"]] },
+      },
+    ]);
+    expect((await answer("q1", "bun test")).status).toBe(409);
+    await s.settle();
+    const done = (await s.get(body.id)).body;
+    expect(done.status).toBe("ready");
+    expect(done.verification?.result).toBe("resolved");
+  });
+
+  test("a host without questions.owner: no route in the request, the agent decides", async () => {
+    const s = await setup({ draft: asking, features: [...FEATURES].filter((f) => f !== "questions.owner") });
+    const { body } = await s.start();
+    await s.settle();
+    expect((s.client.submitted[0] as ParsedAgentRunRequest).questions).toBeUndefined();
+    expect((await s.get(body.id)).body.status).toBe("ready");
+  });
+
+  test("a service-owned Draft never asks", async () => {
+    const s = await setup({ draft: asking, settings: { owner: "service" } });
+    const { body } = await s.start();
+    await s.settle();
+    expect((s.client.submitted[0] as ParsedAgentRunRequest).questions).toBeUndefined();
+    expect((await s.get(body.id)).body.status).toBe("ready");
+  });
+
+  test("discard while the Draft waits cancels the run and clears the question", async () => {
+    const s = await setup({ draft: asking });
+    const { body } = await s.start();
+    await ticks(s, 6);
+    expect((await s.get(body.id)).body.waiting).not.toBeNull();
+    const discarded = await s.act(body.id, "discard");
+    expect(discarded.body.status).toBe("discarded");
+    expect(discarded.body.waiting).toBeNull();
+  });
+});

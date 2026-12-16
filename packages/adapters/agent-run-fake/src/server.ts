@@ -82,6 +82,18 @@ export function fakeRunServer(client: AgentRunClient, opts: FakeServerOptions = 
       if (req.method === "POST" && parts.length === 4 && parts[3] === "cancel") {
         return json(await client.cancel(runId), 202);
       }
+      if (req.method === "GET" && parts.length === 4 && parts[3] === "questions" && client.questions) {
+        return json({ questions: await client.questions(runId) });
+      }
+      if (req.method === "POST" && parts.length === 5 && parts[3] === "questions" && parts[4] && client.answer) {
+        let body: unknown;
+        try {
+          body = await req.json();
+        } catch {
+          throw new AgentRunError("invalid_request", "body is not JSON");
+        }
+        return json(await client.answer(runId, decodeURIComponent(parts[4]), body as never), 200);
+      }
       if (req.method === "GET" && parts.length === 5 && parts[3] === "artifacts" && parts[4]) {
         const a = await client.artifact(runId, parts[4]);
         return new Response(new Uint8Array(a.bytes), {
