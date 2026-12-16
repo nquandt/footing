@@ -101,6 +101,16 @@ export const DraftVerification = z.object({
 });
 export type DraftVerification = z.infer<typeof DraftVerification>;
 
+/** One part of a question with several parts: a sub-question, or a field of the agent's form. */
+export const DraftQuestionPart = z.object({
+  /** The form field name; absent for a sub-question (answered by its place). */
+  field: z.string().optional(),
+  label: z.string(),
+  options: z.array(z.string()),
+  allowOther: z.boolean(),
+});
+export type DraftQuestionPart = z.infer<typeof DraftQuestionPart>;
+
 /** One open question of the author agent, as the engineer sees it (Agent Plane `questions.owner`). */
 export const DraftQuestion = z.object({
   id: z.string(),
@@ -108,6 +118,8 @@ export const DraftQuestion = z.object({
   /** Suggested answers; the engineer may also write one when `allowOther`. */
   options: z.array(z.string()),
   allowOther: z.boolean(),
+  /** A question with parts: one answer for each part, in order (`answers`). Absent: one answer. */
+  parts: z.array(DraftQuestionPart).optional(),
 });
 export type DraftQuestion = z.infer<typeof DraftQuestion>;
 

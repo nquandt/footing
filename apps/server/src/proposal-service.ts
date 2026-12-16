@@ -1,4 +1,10 @@
-import { type AgentRun, type AgentRunClient, AgentRunError, isTerminal } from "@footing/agent-run-contract";
+import {
+  type AgentRun,
+  type AgentRunClient,
+  AgentRunError,
+  type RunQuestion as AgentRunQuestion,
+  isTerminal,
+} from "@footing/agent-run-contract";
 import {
   buildDraftRequest,
   buildPublishRequest,
@@ -17,6 +23,7 @@ import {
   type AgentRunRecord,
   type CheckResult,
   DISCARDABLE_STATUSES,
+  type DraftQuestionPart,
   type DraftVerification,
   isRunDone,
   newId,
@@ -130,7 +137,11 @@ export interface ProposalService {
   apply(principal: Principal, id: string): Promise<Result<Proposal>>;
   discard(principal: Principal, id: string): Promise<Result<Proposal>>;
   /** The engineer answers the author agent's open question; the same run goes on (Agent Plane `questions.owner`). */
-  answer(principal: Principal, id: string, body: { questionId: string; answer: string }): Promise<Result<Proposal>>;
+  answer(
+    principal: Principal,
+    id: string,
+    body: { questionId: string; answer?: string; answers?: string[] },
+  ): Promise<Result<Proposal>>;
   tick(): Promise<void>;
   get(id: string): Promise<{ proposal: Proposal; runs: AgentRunRecord[] } | null>;
   patch(proposal: Proposal): string;
@@ -565,13 +576,56 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     if (!w || w.questions.length === 0) return null;
     return {
       since: w.since,
-      questions: w.questions.map((q) => ({
-        id: q.id,
-        title: q.title.slice(0, 2000),
-        options: q.options.slice(0, 10).map((o) => o.slice(0, 500)),
-        allowOther: q.options.length === 0 || q.allowOther,
-      })),
+      questions: w.questions.map((q) => {
+        const parts = partsOf(q);
+        const one = parts?.length === 1 && parts[0]?.field === undefined ? parts[0] : undefined;
+        // One sub-question: show it as the question itself.
+        if (one) return { id: q.id, title: clip(q.title, 2000), options: one.options, allowOther: one.allowOther };
+        return {
+          id: q.id,
+          title: clip(q.title, 2000),
+          options: q.options.slice(0, 10).map((o) => clip(o, 500)),
+          allowOther: q.options.length === 0 || q.allowOther,
+          ...(parts ? { parts } : {}),
+        };
+      }),
     };
+  }
+
+  const clip = (s: string, n: number) => s.slice(0, n);
+  const rec = (v: unknown): Record<string, unknown> =>
+    v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+  /** The parts of a question: its form fields, or its sub-questions; null when it has neither. */
+  function partsOf(q: AgentRunQuestion): DraftQuestionPart[] | null {
+    const fields = Array.isArray(rec(q.form).fields) ? (rec(q.form).fields as unknown[]) : [];
+    if (fields.length > 0) {
+      return fields.slice(0, 20).map((f) => {
+        const field = rec(f);
+        const options = (Array.isArray(field.options) ? field.options : []).map((o) =>
+          typeof o === "string" ? o : String(rec(o).value ?? ""),
+        );
+        const name = String(field.name ?? "");
+        return {
+          field: clip(name, 200),
+          label: clip(String(field.label || name), 2000),
+          options: options.slice(0, 10).map((o) => clip(o, 500)),
+          allowOther: field.kind === "text" || field.other === true || options.length === 0,
+        };
+      });
+    }
+    if (q.questions.length === 0) return null;
+    return q.questions.slice(0, 20).map((s) => {
+      const sub = rec(s);
+      const text = String(sub.text ?? "");
+      const options = strs(sub.options);
+      return {
+        label: clip(typeof sub.header === "string" && sub.header ? `${sub.header}: ${text}` : text, 2000),
+        options: options.slice(0, 10).map((o) => clip(o, 500)),
+        allowOther: q.allowOther || options.length === 0,
+      };
+    });
   }
 
   const sameQuestions = (a: Proposal["waiting"], b: Proposal["waiting"]) =>
@@ -596,7 +650,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
   async function answer(
     principal: Principal,
     id: string,
-    body: { questionId: string; answer: string },
+    body: { questionId: string; answer?: string; answers?: string[] },
   ): Promise<Result<Proposal>> {
     const p = await deps.store.tx((u) => u.proposals.get(id));
     if (!p) return fail(404, "not_found", `no proposal ${id}`);
@@ -604,8 +658,18 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       return fail(403, "not_requester", "Only the person who started this draft can answer the agent.");
     const question = p.status === "drafting" ? p.waiting?.questions.find((q) => q.id === body.questionId) : undefined;
     if (!question) return fail(409, "not_open", "The agent is not waiting for this answer any more. Reload the draft.");
-    if (!question.allowOther && !question.options.includes(body.answer))
-      return fail(400, "invalid_answer", `Choose one of: ${question.options.join(", ")}.`);
+    const parts = question.parts;
+    const given = parts ? body.answers : body.answer !== undefined ? [body.answer] : undefined;
+    if (!given || given.length !== (parts?.length ?? 1))
+      return fail(
+        400,
+        "invalid_answer",
+        parts ? `Give ${parts.length} answers, one for each part.` : "Give one answer.",
+      );
+    for (const [n, part] of (parts ?? [question]).entries()) {
+      if (!part.allowOther && !part.options.includes(given[n] as string))
+        return fail(400, "invalid_answer", `Choose one of: ${part.options.join(", ")}.`);
+    }
     const client = deps.client;
     if (!client?.answer) return fail(503, "agent_unavailable", "The agent host takes no answers.");
     const runs = await deps.store.tx((u) => u.agentRuns.ofProposal(id));
@@ -615,7 +679,9 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     try {
       run = await client.answer(r.externalRunId, body.questionId, {
         clientRequestId: `${p.id}:${body.questionId}`.slice(0, 200),
-        values: [[body.answer]],
+        ...(parts?.some((x) => x.field !== undefined)
+          ? { fields: Object.fromEntries(parts.map((x, n) => [x.field ?? String(n + 1), given[n] as string])) }
+          : { values: given.map((v) => [v]) }),
       });
     } catch (err) {
       if (err instanceof AgentRunError && err.code === "not_open")

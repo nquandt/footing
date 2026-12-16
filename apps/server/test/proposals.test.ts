@@ -1181,6 +1181,58 @@ describe("drafts: questions to the engineer (Agent Plane questions.owner)", () =
     expect(done.verification?.result).toBe("resolved");
   });
 
+  test("one sub-question shows as the question with its options; several parts take one answer each", async () => {
+    const sub = (text: string, options: string[]) => ({ id: text, text, options, multiSelect: false });
+    const s = await setup({
+      draft: () => ({
+        ...goodDraft(),
+        ask: {
+          atMs: 5000,
+          questions: [
+            {
+              id: "one",
+              title: "Tests",
+              allowOther: false,
+              questions: [sub("Which command?", ["bun test", "bun run check"])],
+            },
+            {
+              id: "two",
+              title: "Details",
+              allowOther: true,
+              questions: [sub("Test command", ["bun test"]), sub("Lint command", [])],
+            },
+          ],
+        },
+      }),
+    });
+    const { body } = await s.start();
+    await ticks(s, 6);
+    const waiting = (await s.get(body.id)).body.waiting;
+    expect(waiting?.questions).toEqual([
+      { id: "one", title: "Tests", options: ["bun test", "bun run check"], allowOther: false },
+      {
+        id: "two",
+        title: "Details",
+        options: [],
+        allowOther: true,
+        parts: [
+          { label: "Test command", options: ["bun test"], allowOther: true },
+          { label: "Lint command", options: [], allowOther: true },
+        ],
+      },
+    ]);
+    const send = (b: object) =>
+      s.call<ProposalDto>(`/api/v1/proposals/${body.id}:answer`, { method: "POST", body: JSON.stringify(b) });
+    expect((await send({ questionId: "one", answer: "make test" })).status).toBe(400);
+    expect((await send({ questionId: "two", answer: "bun test" })).status).toBe(400);
+    expect((await send({ questionId: "two", answers: ["bun test"] })).status).toBe(400);
+    expect((await send({ questionId: "one", answer: "bun test", answers: ["x"] })).status).toBe(400);
+    expect((await send({ questionId: "two", answers: ["bun test", "bun x biome check ."] })).status).toBe(200);
+    expect(s.client.answered.map((a) => a.body)).toEqual([
+      { clientRequestId: `${body.id}:two`, values: [["bun test"], ["bun x biome check ."]] },
+    ]);
+  });
+
   test("a host without questions.owner: no route in the request, the agent decides", async () => {
     const s = await setup({ draft: asking, features: [...FEATURES].filter((f) => f !== "questions.owner") });
     const { body } = await s.start();

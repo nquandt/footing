@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- A Draft question with sub-questions or form fields shows each part: one sub-question shows as the question with its options; several parts show one answer box (or choice) each, and `:answer` takes `answers` (one for each part, in order). Before, Footing showed the joined text with no options. Found in the POC test of the questions.
+
 ## 0.12.1
 
 - The Draft page links to the Sand session of its run ("Watch the agent in Sand"), when the agent host gives the link (Agent Plane `session.url`). The proposal keeps the https link of its last run (`sessionUrl`). This is the first step of the embedded session view.

@@ -76,7 +76,7 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 | `GET /api/v1/proposals/{id}/patch` | the validated change as a unified diff, for the local path | viewer | 3 |
 | `POST /api/v1/proposals/{id}:apply` | start the apply run: push `<branchPrefix><topic>/<short-id>` (`agent/footing/` on Agent Plane) and open a draft PR as the run's owner | contributor (the requester) | 3 |
 | `POST /api/v1/proposals/{id}:discard` | drop a proposal that is not applied; the suggestion opens again | contributor (the requester) | 3 |
-| `POST /api/v1/proposals/{id}:answer` `{ questionId, answer }` | answer the author agent's open question (the Draft's `waiting`); the same run goes on. `400 invalid_answer` when the question allows only its options, `409 not_open` when the question is not open any more, `503 agent_unavailable` when the host takes no answers | contributor (the requester) | 3 |
+| `POST /api/v1/proposals/{id}:answer` `{ questionId, answer }` or `{ questionId, answers }` | answer the author agent's open question (the Draft's `waiting`); the same run goes on. A question with `parts` takes `answers`, one for each part in order. `400 invalid_answer` when the question allows only its options, `409 not_open` when the question is not open any more, `503 agent_unavailable` when the host takes no answers | contributor (the requester) | 3 |
 | `GET /api/v1/migration` | ADO → GitHub status rollup and list | viewer | 4 |
 | `PUT /api/v1/repos/{id}/migration` | manual status / link | admin | 4 |
 | `GET/PUT /api/v1/policies/{scope}` | org / team / repo policy | admin / team contributor for own team | 3 |

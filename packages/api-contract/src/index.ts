@@ -674,7 +674,10 @@ export const DraftAnswerBody = z
   .object({
     questionId: z.string().min(1).max(200),
     /** The answer: one of the options, or the engineer's own text when the question allows it. */
-    answer: z.string().trim().min(1).max(4000),
+    answer: z.string().trim().min(1).max(4000).optional(),
+    /** A question with parts: one answer for each part, in order. */
+    answers: z.array(z.string().trim().min(1).max(4000)).min(1).max(20).optional(),
   })
-  .strict();
+  .strict()
+  .refine((b) => (b.answer === undefined) !== (b.answers === undefined), { message: "give answer or answers" });
 export type DraftAnswerBody = z.infer<typeof DraftAnswerBody>;
