@@ -65,6 +65,7 @@
         "@azure/storage-blob": "^12.34.0",
         "@footing/agent-run-contract": "workspace:*",
         "@footing/agent-tasks": "workspace:*",
+        "@footing/analyzers": "workspace:*",
         "@footing/api-contract": "workspace:*",
         "@footing/cli": "workspace:*",
         "@footing/config": "workspace:*",

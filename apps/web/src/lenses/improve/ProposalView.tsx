@@ -7,6 +7,8 @@ import {
   proposalOwnerLine,
   statusLabel,
   statusTone,
+  VERIFY_OUTCOME,
+  VERIFY_RESULT,
 } from "../../ui/drafts.ts";
 import { fmtDateTime } from "../../ui/format.ts";
 import { Markdown } from "../../ui/Markdown.tsx";
@@ -43,6 +45,39 @@ export function ProposalView() {
       <p className="proposal-progress" aria-live={statusTone(p.status) === "busy" ? "polite" : undefined}>
         {status.next}
       </p>
+
+      {p.verification && (
+        <section className="card" aria-labelledby="verify-title">
+          <h2 id="verify-title">
+            Checks with this change{" "}
+            <span className={`proposal-status tone-${VERIFY_RESULT[p.verification.result].tone}`}>
+              {VERIFY_RESULT[p.verification.result].label}
+            </span>
+          </h2>
+          <p className="muted">{VERIFY_RESULT[p.verification.result].next}</p>
+          {p.verification.checks.length > 0 && (
+            <ul>
+              {p.verification.checks.map((c) => (
+                <li key={c.checkId}>
+                  <span className={`tag tone-${VERIFY_OUTCOME[c.outcome].tone}`}>
+                    {VERIFY_OUTCOME[c.outcome].label}
+                  </span>{" "}
+                  {c.title}
+                  {!c.ofTopic && <span className="muted"> (another practice)</span>}
+                  <span className="muted">
+                    {" "}
+                    · {c.before} → {c.after}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {p.verification.problems.length > 0 && <p className="muted small">{p.verification.problems.join("; ")}</p>}
+          <p className="muted small">
+            A passing check is not approval. Only “Open draft pull request” publishes the change.
+          </p>
+        </section>
+      )}
 
       <div className="row-actions proposal-actions">
         {p.actions.includes("apply") && (

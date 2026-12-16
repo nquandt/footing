@@ -17,6 +17,7 @@ import {
   type AgentRunRecord,
   type CheckResult,
   DISCARDABLE_STATUSES,
+  type DraftVerification,
   isRunDone,
   newId,
   type Proposal,
@@ -31,6 +32,7 @@ import {
 } from "@footing/domain";
 import type { Principal, PullRequestState, Store, TreeEntry, UnitOfWork } from "@footing/ports";
 import { checkNotes, checkProposal, checkPushedTree, modeTree, type RulePack, type Topic } from "@footing/rules";
+import { verifyDraft } from "./draft-verify.ts";
 
 // Drafts (Phase 3; docs/specs/agent-tasks.md#propose-footing-proposer, ADR-0018 amendment 2026-12-11). An engineer
 // starts a Draft for one open suggestion; Footing submits a draft run of the agent `footing` (persona `author`) owned by
@@ -751,7 +753,38 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       files: check.files,
       error: null,
     };
-    return touch(p, check.problems.length ? "invalid" : "ready", fields);
+    if (check.problems.length) return touch(p, "invalid", fields);
+    const verification = await verify(p, found.pack, access, check.files);
+    return touch(p, "ready", { ...fields, verification });
+  }
+
+  /**
+   * The checks of the pack before and after the Draft's files (draft-verify.ts). A failure here does not stop the
+   * Draft: it says "failed" and why, and the engineer reviews the diff without it.
+   */
+  async function verify(
+    p: Proposal,
+    pack: RulePack,
+    access: RepoAccess,
+    files: Array<{ path: string; after: string }>,
+  ): Promise<DraftVerification> {
+    try {
+      const platformFacts = await deps.store.tx(async (u) => {
+        const snapshot = await u.snapshots.latestForRepo(p.repoId);
+        const facts = snapshot ? await u.snapshots.facts(snapshot.id) : [];
+        return facts.filter((f) => !f.source.startsWith("analyzer:"));
+      });
+      return await verifyDraft({
+        pack,
+        topicId: p.topicId,
+        base: { tree: () => access.tree(p.baseRef), read: (path) => access.read(p.baseRef, path) },
+        files,
+        platformFacts,
+        now: deps.now(),
+      });
+    } catch (err) {
+      return { checkedAt: iso(deps.now()), result: "failed", checks: [], problems: [errText(err)] };
+    }
   }
 
   async function afterApply(p: Proposal, r: AgentRunRecord): Promise<Proposal> {

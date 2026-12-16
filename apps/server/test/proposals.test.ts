@@ -18,6 +18,7 @@ import type { PullRequestState, Store, TreeEntry } from "@footing/ports";
 import { ENGINE_VERSION, evaluatePack, gitBlobSha, loadRulePackDir, recordSuggestions } from "@footing/rules";
 import { openTestStore } from "../../../test/test-store.ts";
 import { createApp } from "../src/app.ts";
+import { outcomeOf, overlayFileSource } from "../src/draft-verify.ts";
 import { createOwnershipService } from "../src/ownership.ts";
 import { createProposalService, type ProposeSettings, type RepoAccess } from "../src/proposal-service.ts";
 import { draftsOptIn } from "../src/teams.ts";
@@ -1023,5 +1024,95 @@ describe("drafts from any finding (ADR-0022 amendment 2)", () => {
     expect(r.status).toBe(400);
     expect(r.body).toMatchObject({ code: "no_draft" });
     expect(JSON.stringify(r.body)).toContain("outside the repository");
+  });
+});
+
+describe("drafts: verify before approval (the checks run again with the Draft's files)", () => {
+  const archDraft = (files: Array<{ path: string; content: string }>) => (): FakeOutcome => ({
+    runMs: 1000,
+    outputs: {
+      title: "Document the architecture",
+      explanation: "Architecture notes.",
+      files: files.map((f) => ({ ...f, reason: "r" })),
+    },
+  });
+  const verification = async (s: Awaited<ReturnType<typeof setup>>, topicId: string) => {
+    const { body } = await s.start({ topicId, notes: "One service." });
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("ready");
+    return p.verification as {
+      result: string;
+      checks: Array<{ checkId: string; ofTopic: boolean; before: string; after: string; outcome: string }>;
+    };
+  };
+
+  test("a Draft that fixes the finding: improved, and resolved", async () => {
+    const v = await verification(await setup(), "agents-md");
+    expect(v.result).toBe("resolved");
+    expect(v.checks.map((c) => [c.checkId, c.before, c.after, c.outcome])).toEqual([
+      ["agents-md.present", "fail", "pass", "improved"],
+      ["agents-md.accurate", "not_applicable", "unknown", "not_checked"],
+    ]);
+  });
+
+  test("a Draft that does not change the check result: unresolved", async () => {
+    const v = await verification(
+      await setup({ draft: archDraft([{ path: "docs/notes.md", content: "# Notes\n\nOne service.\n" }]) }),
+      "architecture-docs",
+    );
+    expect(v.result).toBe("unresolved");
+    expect(v.checks.find((c) => c.checkId === "architecture.documented")).toMatchObject({
+      before: "fail",
+      after: "fail",
+      outcome: "unresolved",
+    });
+  });
+
+  test("a regression in another check of the same practice: regressed", async () => {
+    const base = { "README.md": "# api\n", "CONTRIBUTING.md": "# Contributing\n\n## Conventions\n\nUse tabs.\n" };
+    const v = await verification(
+      await setup({
+        base,
+        draft: archDraft([
+          { path: "ARCHITECTURE.md", content: "# Architecture\n\nOne service.\n" },
+          { path: "CONTRIBUTING.md", content: "# Contributing\n\nOpen a pull request.\n" },
+        ]),
+      }),
+      "architecture-docs",
+    );
+    expect(v.result).toBe("regressed");
+    const by = Object.fromEntries(v.checks.map((c) => [c.checkId, c.outcome]));
+    expect(by["architecture.documented"]).toBe("improved");
+    expect(by["architecture.patterns"]).toBe("regressed");
+  });
+});
+
+describe("draft-verify", () => {
+  test("outcomeOf: not_applicable counts as passing; a judged check is not checked here", () => {
+    expect(outcomeOf("fail", "pass", false)).toBe("improved");
+    expect(outcomeOf("unknown", "not_applicable", false)).toBe("improved");
+    expect(outcomeOf("pass", "warn", false)).toBe("regressed");
+    expect(outcomeOf("fail", "warn", false)).toBe("unresolved");
+    expect(outcomeOf("pass", "pass", false)).toBe("unchanged");
+    expect(outcomeOf("fail", "pass", true)).toBe("not_checked");
+  });
+
+  test("overlayFileSource: new files and their folders join the tree; reads see the new text", async () => {
+    const base = {
+      tree: async () => [{ path: "README.md", type: "blob" as const, size: 3 }],
+      read: async (p: string) => (p === "README.md" ? new TextEncoder().encode("hi\n") : null),
+    };
+    const o = overlayFileSource(base, [
+      { path: "docs/adr/0001.md", after: "# ADR\n" },
+      { path: "README.md", after: "hello\n" },
+    ]);
+    expect((await o.tree()).map((e) => [e.path, e.type])).toEqual([
+      ["README.md", "blob"],
+      ["docs", "tree"],
+      ["docs/adr", "tree"],
+      ["docs/adr/0001.md", "blob"],
+    ]);
+    expect(new TextDecoder().decode((await o.read("README.md")) as Uint8Array)).toBe("hello\n");
   });
 });
