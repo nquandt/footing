@@ -225,8 +225,10 @@ proposalPaths: [AGENTS.md]   # optional: the only files a proposal may create or
 ```
 
 `proposalPaths` (optional, 1 to 20 repository paths with `/`, no `.`, `..` or `.git` part, unique ignoring case)
-lists the only files a proposal for the topic may create or replace. `footing propose` refuses a topic without it
-and commits only these paths ([local runs](local-runs.md#what-propose-commits)); for `codeowners` the list is the
+limits the files a proposal for the topic may create or replace. Without it, the agent chooses the files, within
+the limits of [ADR-0022 amendment 2](../adr/0022-local-judge-and-propose.md#amendment-2-2026-12-16-a-draft-from-any-finding)
+(no CI definitions, CODEOWNERS or `.gitmodules`); with it, a proposal commits only these paths
+([local runs](local-runs.md#what-propose-commits)); for `codeowners` the list is the
 places GitHub reads, and a proposal writes only the one in use. With `remedy: draft-with-input`, `footing propose`
 needs `--notes`.
 

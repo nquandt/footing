@@ -157,13 +157,15 @@ id> }`; `service` → `{ mode: "service" }`. A team agent's mode comes later and
 
 | Request part | Value |
 | --- | --- |
-| `input` | `{ rulePackId, rulePackRepo?, rulePackRef?, topic, repoUrl, branch?, ref, checks, suggestions, notes? }`: `ref` is the default branch's head commit; `notes` are the engineer's, marked as such in the prompt |
-| `output.schema` | `{ title, explanation, files: [{ path, reason, content }], stillToDo? }` |
+| `input` | `{ rulePackId, rulePackRepo?, rulePackRef?, topic, repoUrl, branch?, ref, checks, suggestions, notes? }`: `ref` is the assessed commit (the default branch's head); `checks` are the finding: each check of the topic with `status`, `message` and `evidence` (JSON text, at most 2000 characters); `notes` are the engineer's, marked as such in the prompt |
+| `output.schema` | `{ title, explanation, files: [{ path, reason, content }], stillToDo?, noChange? }`: `noChange` (`outside-repo`, `already-met`, `no-useful-change`) with `files: []` when the agent makes no change |
 | `metadata` | `purpose=propose`, `definition=footing-proposer@<version>`, `correlationId`, `repo`, `topic`, `proposalId`, `requestedBy` |
 
 After `succeeded` the server reads the base tree and each file at `ref` through the connector's `content.read` and
-runs `checkProposal` (`@footing/rules`, the same checks as `footing propose`): files outside the topic's
-`proposalPaths` or without content are left out; each kept file must be a regular UTF-8 text file under 64 KiB with no
+runs `checkProposal` (`@footing/rules`, the same checks as `footing propose`). An output with no files is a
+`no_change` Draft: it shows the explanation and the reason, has nothing to apply, and opens the suggestion again (an
+output with `noChange` and files is `invalid`). Files the path policy refuses (outside the topic's `proposalPaths`
+when it has them, else CI definitions, CODEOWNERS, `.gitmodules` and unsafe paths) or without content are left out; each kept file must be a regular UTF-8 text file under 64 KiB with no
 control characters, no secret-shaped text and a final new line; CODEOWNERS owners must come from the engineer's notes
 or the current file; at most 20 files and 200 KiB. Footing computes the diff itself. A proposal with problems is
 `invalid` and shows them; nothing from it can be applied.

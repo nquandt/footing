@@ -15,7 +15,7 @@ Plane and no Azure. Same agent definitions, prompts, schemas and rule packs as t
 | Command | Does |
 | --- | --- |
 | `footing judge <path> [--practice <topic>] [--rejudge] [--out <dir>]` | Assesses the checkout's last commit and grades its judged checks (`agent-judgment`) with one `reader` run per pack, at most 3 runs at once. Cache first (per commit and per graded content), `--rejudge` skips it. Progress on stderr. Prints the report (every deterministic and judged check, the level, as `footing report`), then each judged check's status, score, summary and suggestions; stores the assessment and saves `judge.md`, `judgments.json`, `runs.json`. A missing or invalid verdict stays `unknown`. Exit 1 when a judge run failed, 130 on Ctrl-C. |
-| `footing propose <path> --practice <topic> [--notes <text>] [--patch <file>] [--force] [--push] [--pr]` | For a topic with `proposalPaths` only. Assesses without a run (cached judgments are used), then one `author` run applies the topic on a new branch `footing/<topic>-<6 hex>` from the last commit, committed by Footing after [the checks](#what-propose-commits). `--notes`: what only the team knows; required by `remedy: draft-with-input` (codeowners: the default owner). `--patch`: the commit as a `git format-patch` file too (a new file only). `--force`: even when every check of the topic passes. `--push`: `git push -u origin <branch>`. `--pr` (implies `--push`): `gh pr create --draft` (GitHub). Saves `proposal.md`, `proposal.json`, `run.json`. |
+| `footing propose <path> --practice <topic> [--notes <text>] [--patch <file>] [--force] [--push] [--pr]` | For any topic that is not `outside-repo` or `guided`; `proposalPaths`, when the topic has them, limit the files. Assesses without a run (cached judgments are used), then one `author` run applies the topic on a new branch `footing/<topic>-<6 hex>` from the last commit, committed by Footing after [the checks](#what-propose-commits). `--notes`: what only the team knows; required by `remedy: draft-with-input` (codeowners: the default owner). `--patch`: the commit as a `git format-patch` file too (a new file only). `--force`: even when every check of the topic passes. `--push`: `git push -u origin <branch>`. `--pr` (implies `--push`): `gh pr create --draft` (GitHub). Saves `proposal.md`, `proposal.json`, `run.json`. |
 | `footing doctor [--live] [--runner <name>]` | git, gh (optional), the Copilot CLI and its version; the docker runner (the engine within 30 s, the image, a login in the volume or `COPILOT_GITHUB_TOKEN`); `--live` sends one test prompt (one premium request). Says whether the chosen runner (default `worktree`) is ready; exit 1 when it is not. |
 | `footing login [--runner docker [--host <url>]]` | Runs the Copilot CLI's `login` (interactive). With `--runner docker`: builds the image if needed and runs `copilot login --device-code` in a container that writes only to the volume `footing-copilot-auth`. |
 | `footing --version` | The CLI's version. |
@@ -109,11 +109,13 @@ memory, authentication, unknown model), with tokens redacted.
 
 ## What propose commits
 
-1. **Before the run:** the topic must have `proposalPaths` (else exit 2, no run); `remedy: draft-with-input`
-   needs `--notes`, and `codeowners` notes must name an owner (`@user`, `@org/team` or an e-mail). The allowed
-   files are `proposalPaths` (for `codeowners`, only the first that exists at HEAD, else the first); each must be a
-   regular file at HEAD or absent, with no file where a folder should be, and must not differ only in case from a
-   path at HEAD.
+1. **Before the run:** a topic with `remedy: outside-repo` has no proposal (exit 2, no run); `remedy:
+   draft-with-input` needs `--notes`, and `codeowners` notes must name an owner (`@user`, `@org/team` or an e-mail).
+   The allowed files (`pathPolicy`) are the topic's `proposalPaths` when it has them (for `codeowners`, only the
+   first that exists at HEAD, else the first), else any path the agent chooses except CI definitions, CODEOWNERS and
+   `.gitmodules` ([ADR-0022 amendment 2](../adr/0022-local-judge-and-propose.md#amendment-2-2026-12-16-a-draft-from-any-finding)).
+   Each must be a regular file at HEAD or absent, with no file where a folder should be, and must not differ only in
+   case from a path at HEAD.
 2. **After the run** (it must have `succeeded`): each listed file with `content` and an allowed path is written.
    Everything is staged; what is not both listed in `files` and allowed is unstaged and reported as left out.
 3. **Checks of each staged file:** a regular file (not a link, not deleted); at most 64 KiB; UTF-8; no control

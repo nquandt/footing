@@ -1,7 +1,7 @@
 # ADR-0022: Judge and propose on the developer's computer, with the GitHub Copilot CLI
 
 - Status: Proposed
-- Date: 2026-12-11 (amendment 1: 2026-12-11)
+- Date: 2026-12-11 (amendment 1: 2026-12-11; amendment 2: 2026-12-16)
 
 ## Context
 
@@ -143,3 +143,29 @@ prebuilt or the login can be shared safely.
 
 The compiled CLI also embeds the store's SQL migrations (`migrations.generated.ts`, `bun run embed`), so it opens
 `~/.footing/footing.db` without the source tree.
+
+## Amendment 2 (2026-12-16): a Draft from any finding
+
+**Context.** Only `agents-md` and `codeowners` have `proposalPaths`, so an engineer could draft a fix for two
+practices and for no other finding. The list was a prerequisite; it is now a limit.
+
+**Decision.**
+
+1. **`proposalPaths` is an optional limit.** A topic that lists them keeps the rules of amendment 1. A topic
+   without them lets the agent choose the files (`pathPolicy` in `@footing/rules`): any repo-relative path that is
+   not absolute, has no empty, `.`, `..` or `.git` part, is a regular file at the base (or absent), has no file where
+   a folder should be and no case-only clash with the base. The other checks do not change: UTF-8 text, 64 KiB a
+   file, 20 files, 200 KiB, no secret-shaped text, Footing's own diff.
+2. **Guarded files.** Without a list, a Draft never writes CI definitions (`.github/workflows/**`,
+   `.github/actions/**`, `azure-pipelines*.yml`, `.azure-pipelines/**`, `.gitlab-ci.yml`), CODEOWNERS files or
+   `.gitmodules`: they run code with the pipeline's credentials or decide who approves. A topic that lists one of them
+   may write it.
+3. **The finding goes to the agent.** The author run gets the rule (pack and topic), each check of the topic at the
+   assessed commit with its reason and its evidence (JSON text, at most 2000 characters), and the commit. The agent
+   makes the smallest useful change.
+4. **No change is an answer.** The author may return `files: []` with `noChange` (`outside-repo`,
+   `already-met` or `no-useful-change`) and an explanation. The Draft is then `no_change`: it shows the explanation,
+   it has nothing to publish, and the suggestion is open again, so the engineer can draft again with notes.
+5. **Practices with no file change still have no Draft.** `remedy: outside-repo` and `guided` topics are refused at
+   the start, with a message that says why (a run could only say "no change").
+6. The task version is `footing-proposer@1.1.0` (the author input and output changed, additively).

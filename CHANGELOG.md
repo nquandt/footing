@@ -5,6 +5,12 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- A Draft can start from any finding, not only from `agents-md` and `codeowners` (ADR-0022 amendment 2). A topic's `proposalPaths` are now an optional limit: without them, the agent chooses the files, and Footing keeps its checks (text, size, count, secrets) and never writes CI definitions, CODEOWNERS or `.gitmodules`. `footing propose` follows the same rules.
+- The author run gets each check's evidence with its reason (`checks[].evidence`).
+- The agent can answer "no change" with a reason (`noChange`: `outside-repo`, `already-met`, `no-useful-change`). The Draft is then "No change": it shows why, has nothing to publish, and the engineer can draft again with notes.
+- A practice fixed outside the repository still has no Draft; the refusal now says why.
+- The propose task is `footing-proposer@1.1.0` (additive input and output fields).
+
 ## 0.10.3
 
 - Two Footing CLI runs at the same time in one repository no longer fail with "database is locked".

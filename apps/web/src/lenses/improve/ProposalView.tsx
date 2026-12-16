@@ -1,6 +1,13 @@
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { patchUrl, useMe, useProposal, useProposalAction } from "../../api/client.ts";
-import { diffLines, PROPOSAL_STATUS, proposalOwnerLine, statusLabel, statusTone } from "../../ui/drafts.ts";
+import {
+  diffLines,
+  NO_CHANGE_REASON,
+  PROPOSAL_STATUS,
+  proposalOwnerLine,
+  statusLabel,
+  statusTone,
+} from "../../ui/drafts.ts";
 import { fmtDateTime } from "../../ui/format.ts";
 import { Markdown } from "../../ui/Markdown.tsx";
 import { ErrorNote, Loading } from "../../ui/states.tsx";
@@ -76,39 +83,42 @@ export function ProposalView() {
       )}
 
       <div className="card">
-        <h2>Why this change</h2>
+        <h2>{p.status === "no_change" ? "Why no change" : "Why this change"}</h2>
+        {p.noChange && <p className="muted">{NO_CHANGE_REASON[p.noChange]}</p>}
         {p.explanation ? <Markdown text={p.explanation} /> : <p className="muted">No explanation was returned.</p>}
       </div>
 
-      <div className="card">
-        <h2>Files ({p.files.length})</h2>
-        {p.files.length === 0 ? (
-          <p className="muted">No files were included.</p>
-        ) : (
-          p.files.map((file) => (
-            <details className="proposal-file" key={file.path}>
-              <summary>
-                <code>{file.path}</code>
-                {file.created && <span className="tag">new</span>}
-                <span className="proposal-counts">
-                  <span className="added">+{file.added}</span> / <span className="removed">−{file.removed}</span>
-                </span>
-                <span className="proposal-file-reason">{file.reason}</span>
-              </summary>
-              <pre className="diff">
-                <code>
-                  {diffLines(file.diff).map((line, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: Diff lines are an immutable ordered snapshot.
-                    <span className={line.kind} key={index}>
-                      {line.text || " "}
-                    </span>
-                  ))}
-                </code>
-              </pre>
-            </details>
-          ))
-        )}
-      </div>
+      {p.status !== "no_change" && (
+        <div className="card">
+          <h2>Files ({p.files.length})</h2>
+          {p.files.length === 0 ? (
+            <p className="muted">No files were included.</p>
+          ) : (
+            p.files.map((file) => (
+              <details className="proposal-file" key={file.path}>
+                <summary>
+                  <code>{file.path}</code>
+                  {file.created && <span className="tag">new</span>}
+                  <span className="proposal-counts">
+                    <span className="added">+{file.added}</span> / <span className="removed">−{file.removed}</span>
+                  </span>
+                  <span className="proposal-file-reason">{file.reason}</span>
+                </summary>
+                <pre className="diff">
+                  <code>
+                    {diffLines(file.diff).map((line, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: Diff lines are an immutable ordered snapshot.
+                      <span className={line.kind} key={index}>
+                        {line.text || " "}
+                      </span>
+                    ))}
+                  </code>
+                </pre>
+              </details>
+            ))
+          )}
+        </div>
+      )}
 
       {p.leftOut.length > 0 && (
         <div className="card">

@@ -12,6 +12,11 @@ export const PROPOSAL_STATUSES = [
   "ready",
   /** Drafted, but Footing's checks refused it (the problems say why). Nothing can be applied. */
   "invalid",
+  /**
+   * The agent made no change and said why (the explanation): the fix is outside the repository, no useful change is
+   * possible, or the repository already meets the practice. Nothing can be applied; the engineer may draft again.
+   */
+  "no_change",
   /** The draft or apply run failed, or the host refused it. */
   "failed",
   /** The apply run is pushing the branch and opening the draft pull request. */
@@ -91,6 +96,8 @@ export const Proposal = z.object({
   definition: z.string(),
   title: z.string().nullable(),
   explanation: z.string().nullable(),
+  /** Why the agent made no change (status `no_change`); null otherwise. Absent in a record from before 2026-12-16. */
+  noChange: z.enum(["outside-repo", "no-useful-change", "already-met"]).nullable().optional(),
   stillToDo: z.array(z.string()),
   files: z.array(ProposalFile),
   leftOut: z.array(z.object({ path: z.string(), reason: z.string() })),

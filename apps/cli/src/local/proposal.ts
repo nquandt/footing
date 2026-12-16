@@ -1,7 +1,8 @@
 import type { ModeEntry } from "@footing/rules";
 import { type Exec, git } from "./proc.ts";
 
-// What `footing propose` may commit (ADR-0022 amendment 1): only the topic's `proposalPaths`, only regular text
+// What `footing propose` may commit (ADR-0022 amendments 1 and 2): only the paths `pathPolicy` allows (the topic's
+// `proposalPaths` when it lists them, else the files the agent chose within the limits), only regular text
 // files, each checked before the commit; for `codeowners`, only owners the engineer named. The pure checks are in
 // @footing/rules (proposal.ts), shared with the server's Draft; the git plumbing (`headTree`) is here.
 
@@ -15,6 +16,8 @@ export {
   normalizePath,
   ownerRules,
   ownersIn,
+  type PathPolicy,
+  pathPolicy,
 } from "@footing/rules";
 
 /** One entry of HEAD's tree: `100644`/`100755` regular, `120000` symlink, `160000` submodule, `040000` tree. */

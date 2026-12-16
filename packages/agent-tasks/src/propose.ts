@@ -13,7 +13,7 @@ import { z } from "zod";
 
 export const PROPOSE_TASK = "footing-proposer";
 /** The version of the task (prompt contract of both personas); in `definition` and the commit trailer. */
-export const PROPOSE_TASK_VERSION = "1.0.0";
+export const PROPOSE_TASK_VERSION = "1.1.0";
 export const PROPOSE_DEFINITION = `${PROPOSE_TASK}@${PROPOSE_TASK_VERSION}`;
 export const GENERATED_BY_TRAILER = `Generated-by: ${PROPOSE_DEFINITION}`;
 
@@ -41,7 +41,8 @@ export interface DraftRunInput {
   repoUrl: string;
   branch?: string;
   ref: string;
-  checks?: Array<{ checkId: string; status: string; message?: string }>;
+  /** The finding: each check of the topic at `ref`, with its reason and its evidence (JSON text, cut). */
+  checks?: Array<{ checkId: string; status: string; message?: string; evidence?: string }>;
   suggestions?: string[];
   notes?: string;
   /** Always true from the server: the agent returns each file's text in `files[].content`. */
@@ -115,6 +116,11 @@ export const DraftOutput = z.object({
     .array(z.object({ path: z.string().min(1).max(300), reason: z.string().max(1000), content: z.string().optional() }))
     .max(50),
   stillToDo: z.array(z.string().max(500)).max(10).optional(),
+  /**
+   * Set, with `files: []`, when the agent makes no change: the fix is outside the repository, no useful change is
+   * possible, or the repository already meets the practice. The explanation says why.
+   */
+  noChange: z.enum(["outside-repo", "no-useful-change", "already-met"]).optional(),
 });
 export type DraftOutput = z.infer<typeof DraftOutput>;
 

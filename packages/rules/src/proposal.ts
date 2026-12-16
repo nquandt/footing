@@ -2,7 +2,8 @@ import type { Topic } from "./schema.ts";
 
 // The checks of a proposed change (ADR-0022 amendment 1; docs/specs/agent-tasks.md#propose-footing-proposer), shared
 // by `footing propose` on a developer's computer and the server's Draft. Pure: the caller gives the base tree, the
-// files at the base and the proposed files. A proposal creates or replaces only the topic's `proposalPaths`, only
+// files at the base and the proposed files. A proposal creates or replaces only the paths `pathPolicy` allows (the topic's
+// `proposalPaths` when it lists them, else the files the agent chose, within the same limits), only
 // regular UTF-8 text files, each bounded and with a final new line; no secret-shaped text; for `codeowners` only the
 // owners the engineer named (or that the CODEOWNERS at the base has). The server builds the patch itself from the
 // base and the new text, so the patch it shows is the patch it validated.
@@ -102,6 +103,65 @@ export function allowedPaths(topic: Pick<Topic, "id" | "proposalPaths">, head: M
   return [...listed];
 }
 
+/**
+ * Paths a proposal never writes unless the topic lists them in `proposalPaths`: CI definitions (a change there runs
+ * code with the pipeline's credentials), code owners (they decide who must approve) and Git's own files.
+ */
+const GUARDED: { what: string; re: RegExp }[] = [
+  { what: "a CI workflow", re: /^\.github\/(workflows|actions)\// },
+  { what: "a CI pipeline", re: /(^|\/)azure-pipelines[^/]*\.ya?ml$|^\.azure-pipelines\/|^\.gitlab-ci\.ya?ml$/i },
+  { what: "a code owners file", re: /(^|\/)CODEOWNERS$/ },
+  { what: "a Git file", re: /^\.gitmodules$/ },
+];
+
+/**
+ * What a proposal may write. With `proposalPaths`: only those (as `allowedPaths` gives them). Without: any
+ * repo-relative path (ADR-0022 amendment 2) that is not absolute, has no `.`/`..`/`.git` part, is not a guarded file,
+ * is a regular file at the base (or absent), sits under no file and has no case-only clash with the base.
+ * `why(path)` is null for a path it may write, else the reason. Throws as `allowedPaths` does for a listed topic.
+ */
+export interface PathPolicy {
+  /** The topic's own list, or null: open (the agent chooses). */
+  listed: string[] | null;
+  why(path: string): string | null;
+}
+
+export function pathPolicy(topic: Pick<Topic, "id" | "proposalPaths">, head: Map<string, ModeEntry>): PathPolicy {
+  if (topic.proposalPaths?.length) {
+    const listed = allowedPaths(topic, head);
+    const set = new Set(listed);
+    return {
+      listed,
+      why: (p) => (set.has(p) ? null : `not one of the files this practice may change (${listed.join(", ")})`),
+    };
+  }
+  const folded = new Map<string, string>();
+  for (const p of head.keys()) folded.set(p.normalize("NFC").toLowerCase(), p);
+  return {
+    listed: null,
+    why(p) {
+      if (!p || p.startsWith("/") || /^[A-Za-z]:/.test(p)) return "not a repo-relative path";
+      const parts = p.split("/");
+      if (parts.some((s) => s === "" || s === "." || s === "..")) return "an empty, `.` or `..` part in the path";
+      if (parts.some((s) => s.toLowerCase() === ".git")) return "inside .git";
+      const guarded = GUARDED.find((g) => g.re.test(p));
+      if (guarded) return `${guarded.what}: a Draft changes it only when the practice lists it`;
+      const entry = head.get(p);
+      if (entry && !regular(entry.mode)) return `not a regular file at the base (mode ${entry.mode})`;
+      for (let i = 1; i < parts.length; i++) {
+        const parent = head.get(parts.slice(0, i).join("/"));
+        if (parent && parent.mode !== "040000") return `${parent.path} is not a folder at the base`;
+      }
+      for (let i = 1; i <= parts.length; i++) {
+        const prefix = parts.slice(0, i).join("/");
+        const other = folded.get(prefix.normalize("NFC").toLowerCase());
+        if (other && other !== prefix) return `differs only in case from ${other} at the base`;
+      }
+      return null;
+    },
+  };
+}
+
 /** A repo-relative path as the agent wrote it, in Git's form. */
 export function normalizePath(p: string): string {
   return p.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
@@ -153,6 +213,8 @@ export function checkCodeowners(proposed: string, before: string, notes: string)
 export function checkNotes(topic: Pick<Topic, "id" | "remedy">, notes: string | undefined): string | null {
   const text = notes?.trim() ?? "";
   if (topic.remedy === "outside-repo") return `practice ${topic.id} is outside the repository: there is no proposal`;
+  if (topic.remedy === "guided")
+    return `practice ${topic.id} is a guided practice: follow its steps, there is no proposal`;
   if (text.length > MAX_NOTES_CHARS) return `notes: ${text.length} characters, more than ${MAX_NOTES_CHARS}`;
   if (topic.remedy === "draft-with-input" && !text) {
     return `practice ${topic.id} needs your input: --notes "<what only your team knows>"${
@@ -195,8 +257,8 @@ export interface ProposalCheck {
 }
 
 /**
- * Checks the files of a proposal against the base (ADR-0022 amendment 1, the same rules as `footing propose`): only
- * paths the topic allows, as the agent listed them, each with its new text; checkText and checkSecrets on each; for
+ * Checks the files of a proposal against the base (ADR-0022 amendments 1 and 2, the same rules as `footing propose`):
+ * only paths `pathPolicy` allows, as the agent listed them, each with its new text; checkText and checkSecrets on each; for
  * `codeowners`, checkCodeowners against the base; the counts and total size; no file that is the same as the base.
  * `before` reads a file at the base (null: absent). The diff of each file is Footing's own.
  */
@@ -209,13 +271,12 @@ export async function checkProposal(input: {
 }): Promise<ProposalCheck> {
   const problems: string[] = [];
   const leftOut: { path: string; why: string }[] = [];
-  let allowed: string[];
+  let policy: PathPolicy;
   try {
-    allowed = allowedPaths(input.topic, input.tree);
+    policy = pathPolicy(input.topic, input.tree);
   } catch (err) {
     return { files: [], leftOut, problems: [err instanceof Error ? err.message : String(err)] };
   }
-  const allowedSet = new Set(allowed);
   const seen = new Set<string>();
   const files: CheckedFile[] = [];
   let total = 0;
@@ -226,8 +287,9 @@ export async function checkProposal(input: {
       continue;
     }
     seen.add(path);
-    if (!allowedSet.has(path)) {
-      leftOut.push({ path, why: `not one of the files this practice may change (${allowed.join(", ")})` });
+    const why = policy.why(path);
+    if (why) {
+      leftOut.push({ path, why });
       continue;
     }
     if (typeof f.content !== "string") {

@@ -164,7 +164,20 @@ async function seeded(defaultOwners: string[] = []): Promise<{ store: Store; rep
     { key: "repo.archived", value: false, source: "connector:test@0", observedAt: iso, confidence: "exact" },
     {
       key: "files.present",
-      value: { "AGENTS.md": [], "**/AGENTS.md": [] },
+      value: {
+        "AGENTS.md": [],
+        "**/AGENTS.md": [],
+        // architecture.documented fails too: a finding of a practice without proposalPaths.
+        "ARCHITECTURE.md": [],
+        "**/ARCHITECTURE.md": [],
+        "docs/architecture/**": [],
+        "doc/architecture/**": [],
+        "docs/adr/**": [],
+        "doc/adr/**": [],
+        "docs/adrs/**": [],
+        "docs/decisions/**": [],
+        "adr/**": [],
+      },
       source: "analyzer:files@0",
       observedAt: iso,
       confidence: "exact",
@@ -782,7 +795,7 @@ describe("drafts: apply and the pull request", () => {
     const input = publish.input as Record<string, unknown>;
     expect(input.base).toBe(BASE);
     expect(input.branch).toBe(body.branch);
-    expect(input.trailer).toBe("Generated-by: footing-proposer@1.0.0");
+    expect(input.trailer).toBe("Generated-by: footing-proposer@1.1.0");
     expect(String(input.body)).toContain("Drafted by Ada");
     expect(input.files).toEqual([{ path: "AGENTS.md", content: AGENTS_MD }]);
 
@@ -911,5 +924,104 @@ describe("drafts: the publish persona's schemas", () => {
     const { PUBLISH_INPUT_SCHEMA, PUBLISH_OUTPUT_SCHEMA } = await import("@footing/agent-tasks");
     expect(agentDocs("publish/input.schema.json")).toEqual(PUBLISH_INPUT_SCHEMA);
     expect(agentDocs("publish/output.schema.json")).toEqual(PUBLISH_OUTPUT_SCHEMA);
+  });
+});
+
+describe("drafts from any finding (ADR-0022 amendment 2)", () => {
+  test("a practice without proposalPaths: the agent chooses the files, within the same limits", async () => {
+    const s = await setup({
+      draft: () => ({
+        runMs: 1000,
+        outputs: {
+          title: "Add an architecture overview",
+          explanation: "Adds docs/architecture.md.",
+          files: [
+            { path: "docs/architecture.md", reason: "the overview", content: "# Architecture\n\nOne service.\n" },
+            { path: ".github/workflows/ci.yml", reason: "the README said so", content: "on: push\n" },
+          ],
+        },
+      }),
+    });
+    const started = await s.start({ topicId: "architecture-docs", notes: "One service, one database." });
+    expect(started.status).toBe(202);
+    await s.settle();
+    // The finding goes to the author: the rule (pack and topic), each check's reason and evidence, the commit.
+    const input = (s.client.submitted[0] as ParsedAgentRunRequest).input as {
+      topic: string;
+      ref: string;
+      checks: Array<{ checkId: string; status: string; message: string; evidence?: string }>;
+    };
+    expect(input.topic).toBe("architecture-docs");
+    expect(input.ref).toBe(BASE);
+    const documented = input.checks.find((c) => c.checkId === "architecture.documented");
+    expect(documented?.status).toBe("fail");
+    expect(documented?.message).toContain("No ARCHITECTURE.md");
+    expect(typeof documented?.evidence).toBe("string");
+    const p = (await s.get(started.body.id)).body;
+    expect(p.status).toBe("ready");
+    expect(p.files.map((f: { path: string }) => f.path)).toEqual(["docs/architecture.md"]);
+    expect(p.leftOut).toEqual([
+      {
+        path: ".github/workflows/ci.yml",
+        reason: "a CI workflow: a Draft changes it only when the practice lists it",
+      },
+    ]);
+    expect(p.actions).toContain("apply");
+  });
+
+  test("no change, with the reason: no_change, nothing to publish, the suggestion is open again", async () => {
+    const s = await setup({
+      draft: () => ({
+        runMs: 1000,
+        outputs: {
+          title: "No change for AGENTS.md",
+          explanation: "The build commands are in a private wiki; give them in the notes.",
+          files: [],
+          noChange: "no-useful-change",
+          stillToDo: ["Give the build and test commands in the notes"],
+        },
+      }),
+    });
+    const { body } = await s.start();
+    await s.settle();
+    const p = (await s.get(body.id)).body;
+    expect(p.status).toBe("no_change");
+    expect(p.noChange).toBe("no-useful-change");
+    expect(p.explanation).toContain("private wiki");
+    expect(p.stillToDo).toEqual(["Give the build and test commands in the notes"]);
+    expect(p.files).toEqual([]);
+    expect(p.problems).toEqual([]);
+    expect(p.actions).not.toContain("apply");
+    expect((await s.act(body.id, "apply")).status).toBe(409);
+    expect((await s.suggestion())?.state).toBe("open");
+  });
+
+  test("no change without a reason is no-useful-change; a reason with files is invalid", async () => {
+    const quiet = await setup({
+      draft: () => ({ runMs: 1000, outputs: { title: "Nothing to do", explanation: "Already there.", files: [] } }),
+    });
+    const a = await quiet.start();
+    await quiet.settle();
+    expect((await quiet.get(a.body.id)).body).toMatchObject({ status: "no_change", noChange: "no-useful-change" });
+
+    const mixed = await setup({
+      draft: () => ({
+        runMs: 1000,
+        outputs: { ...goodDraft().outputs, noChange: "outside-repo" },
+      }),
+    });
+    const b = await mixed.start();
+    await mixed.settle();
+    const p = (await mixed.get(b.body.id)).body;
+    expect(p.status).toBe("invalid");
+    expect(p.problems[0]).toContain('said "no change" (outside-repo) but gave 1 files');
+  });
+
+  test("a practice fixed outside the repository has no Draft, and the refusal says why", async () => {
+    const s = await setup();
+    const r = await s.start({ topicId: "archive-or-confirm" });
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ code: "no_draft" });
+    expect(JSON.stringify(r.body)).toContain("outside the repository");
   });
 });

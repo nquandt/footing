@@ -395,8 +395,10 @@ describe("footing propose <path> --practice", () => {
     expect((seen?.input.checks as { checkId: string }[] | undefined)?.length).toBeGreaterThan(0);
     expect(seen?.prompt).toContain("The only files this change may create or replace: `.github/CODEOWNERS`.");
     expect(text).toContain("branch: footing/codeowners-abc123");
-    expect(text).toContain("left out: scratch.tmp (not in proposalPaths)");
-    expect(text).toContain("left out: README.md (not in proposalPaths)");
+    expect(text).toContain(
+      "left out: scratch.tmp (not one of the files this practice may change (.github/CODEOWNERS))",
+    );
+    expect(text).toContain("left out: README.md (not one of the files this practice may change (.github/CODEOWNERS))");
     expect(text).toMatch(/\.github\/CODEOWNERS \| 1 \+/); // the diff's stat
     expect(code).toBe(0);
     expect(turns[0]?.permissions.write).toBe(true);
@@ -527,8 +529,8 @@ describe("footing propose <path> --practice", () => {
     });
     expect(r.code).toBe(1);
     expect(r.text).toContain("left out: AGENTS.md (changed, but not in the agent's files)");
-    expect(r.text).toContain("left out: notes.md (not in proposalPaths)");
-    expect(r.text).toContain("no commit: none of the changed files is both listed by the agent and in proposalPaths");
+    expect(r.text).toContain("left out: notes.md (not one of the files this practice may change (AGENTS.md))");
+    expect(r.text).toContain("no commit: none of the changed files is both listed by the agent and allowed");
     expect(git.branches.has("footing/agents-md-lst001")).toBe(false);
   });
 
@@ -567,11 +569,11 @@ describe("footing propose <path> --practice", () => {
     expect(changed[0]?.[1]).toContain("Lint: `bun run lint`.");
   });
 
-  test("a practice without proposalPaths is refused before any run", async () => {
+  test("a guided practice is refused before any run", async () => {
     const { git, checkout, home } = fakeCheckout();
     const r = await cli(["propose", checkout, "--practice", "automated-gates"], { home, git });
     expect(r.code).toBe(2);
-    expect(r.text).toContain("has no proposalPaths");
+    expect(r.text).toContain("is a guided practice: follow its steps, there is no proposal");
     expect(r.turns).toHaveLength(0);
   });
 

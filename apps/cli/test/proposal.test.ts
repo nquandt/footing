@@ -10,6 +10,7 @@ import {
   checkText,
   MAX_TEXT_BYTES,
   ownersIn,
+  pathPolicy,
   type TreeEntry,
 } from "../src/local/proposal.ts";
 
@@ -46,8 +47,12 @@ describe("the staged change", () => {
 });
 
 describe("proposalPaths", () => {
-  test("a topic without the list has no proposal", () => {
+  test("a topic without the list: allowedPaths has none, the path policy lets the agent choose", () => {
     expect(() => allowedPaths(topic({ proposalPaths: undefined }), tree([]))).toThrow("has no proposalPaths");
+    const policy = pathPolicy(topic({ proposalPaths: undefined }), tree([]));
+    expect(policy.listed).toBeNull();
+    expect(policy.why("docs/setup.md")).toBeNull();
+    expect(policy.why(".github/workflows/ci.yml")).toContain("a CI workflow");
   });
 
   test("a path that differs only in case from one at HEAD is refused (Windows, macOS)", () => {

@@ -252,8 +252,17 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     const found = topics.get(body.topicId);
     if (!found) return fail(404, "unknown_topic", `no practice ${body.topicId} in the loaded rule packs`);
     const { topic, pack } = found;
-    if (!topic.proposalPaths?.length || topic.remedy === "outside-repo" || topic.remedy === "guided") {
-      return fail(400, "no_draft", `practice ${topic.id} has no draft: follow its steps instead`);
+    // Any finding in the repository can have a Draft (ADR-0022 amendment 2): `proposalPaths`, when the topic has
+    // them, only limit the files. A practice whose fix is outside the repository, or that is a guided set of steps,
+    // has none: the agent could only say so.
+    if (topic.remedy === "outside-repo" || topic.remedy === "guided") {
+      return fail(
+        400,
+        "no_draft",
+        topic.remedy === "outside-repo"
+          ? `practice ${topic.id} is fixed outside the repository (settings or a platform), so there is no file change to draft: follow its steps instead`
+          : `practice ${topic.id} is a guided practice: follow its steps instead`,
+      );
     }
     const notes = body.notes?.trim() || undefined;
     const notesProblem = checkNotes(topic, notes);
@@ -314,7 +323,15 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       checks: results
         .filter((r) => checkIds.has(r.checkId))
         .slice(0, 30)
-        .map((r) => ({ checkId: r.checkId, status: r.status, message: r.reason.slice(0, 2000) })),
+        .map((r) => {
+          const evidence = evidenceText(r.evidence);
+          return {
+            checkId: r.checkId,
+            status: r.status,
+            message: r.reason.slice(0, 2000),
+            ...(evidence ? { evidence } : {}),
+          };
+        }),
       ...(notes ? { notes } : {}),
       readOnly: true as const,
     };
@@ -661,7 +678,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       await u.agentRuns.put(done);
       await u.proposals.put(next);
       // A draft that failed or did not pass the checks gives the suggestion back: the engineer may draft again.
-      if (next.status === "failed" || next.status === "invalid")
+      if (next.status === "failed" || next.status === "invalid" || next.status === "no_change")
         await moveSuggestion(u, next, { type: "discard_proposal" });
       if (next.status === "pr_open" || next.status === "mismatch")
         await moveSuggestion(u, next, { type: "open_pr", assigneeId: next.requestedBy });
@@ -670,6 +687,19 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
         ...(next.error ? { error: next.error.code } : {}),
       });
     });
+  }
+
+  /** A check's evidence for the author: compact JSON, cut at 2000 characters; null when there is none. */
+  function evidenceText(evidence: unknown): string | null {
+    if (evidence === undefined || evidence === null) return null;
+    let text: string;
+    try {
+      text = typeof evidence === "string" ? evidence : JSON.stringify(evidence);
+    } catch {
+      return null;
+    }
+    if (!text || text === "{}" || text === "[]") return null;
+    return text.length > 2000 ? `${text.slice(0, 1999)}…` : text;
   }
 
   const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -682,6 +712,24 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     if (r.status !== "succeeded") return failed(p, r.errorCode ?? r.status, r.errorMessage ?? r.status);
     const out = readDraftOutput(r.output);
     if (!out.ok) return touch(p, "invalid", { problems: [out.problem] });
+    if (out.value.files.length === 0) {
+      // No change, and the agent says why (ADR-0022 amendment 2): not a failure, nothing to apply.
+      return touch(p, "no_change", {
+        title: out.value.title,
+        explanation: out.value.explanation,
+        noChange: out.value.noChange ?? "no-useful-change",
+        stillToDo: out.value.stillToDo ?? [],
+        leftOut: [],
+        problems: [],
+        files: [],
+        error: null,
+      });
+    }
+    if (out.value.noChange) {
+      return touch(p, "invalid", {
+        problems: [`the agent said "no change" (${out.value.noChange}) but gave ${out.value.files.length} files`],
+      });
+    }
     const found = topics.get(p.topicId);
     const access = await repoAccess(p.repoId);
     if (!found || !access)
