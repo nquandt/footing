@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.13.0
+
 - Engine 0.4: `file-exists` takes `expect: absent` (pass when no file matches, for example a committed personal agent settings file) and `minBytes` (a smaller file is a stub and counts as missing: `too_small`). Its `with` keys are strict. The `files` analyzer (0.4.0) records `files.sizes`. `footing-core` 0.3.0-draft.3 needs engine 0.4 and has no other change.
 - An example team pack, `examples/rulepacks/agent-ready-team`, and a guide, `docs/guides/team-rule-packs.md`: root context files with content, a security policy with a private channel, no personal agent settings in git. It is not bundled.
 - Team packs: `teams[].packs` names a team's own rule packs. `footing assess` evaluates a team pack only for the repositories the team owns (CODEOWNERS default owners or `repos` patterns) and stores it as a `policy` assessment; the canonical level, the history and the suggestions do not change. `footing assess <path>` prints the team view, and `GET /api/v1/repos/{id}` gives `teamViews`. A config with a team pack that is not loaded, or with no canonical pack, is refused.
