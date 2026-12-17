@@ -30,7 +30,7 @@ sequenceDiagram
   participant A as Agent Plane (agent footing)
   participant X as Sand (engineer's session)
   participant P as GitHub
-  E->>W: open repo → Opportunities → Draft (notes for draft-with-input)
+  E->>W: open repo → Opportunities → Draft (optional notes)
   W->>S: POST /repos/{id}/proposals {topicId, notes?}
   S->>A: POST /v1/runs (persona author, identity on-behalf-of + subject)
   A->>X: session as the engineer: clone (engineer's Git login, read), engineer's inference
@@ -113,7 +113,7 @@ opening. Learn more: {{topic.docsUrl}}
 
 ## Propose and apply
 
-The current web slice starts server-tracked Drafts from open opportunities in Improve and on repository pages. The shared `DraftAction` checks availability and active proposals before start; repos without a CODEOWNERS default owner use the ownership action to claim and start the `codeowners` Draft. `draft-with-input` topics require notes (up to 2,000 characters) (`apps/web/src/ui/DraftAction.tsx`, `apps/web/src/ui/ClaimDraftAction.tsx`, `apps/web/src/lenses/improve/ImproveLens.tsx`, `apps/web/src/lenses/health/RepoView.tsx`).
+The current web slice starts server-tracked Drafts from open opportunities in Improve and on repository pages. The shared `DraftAction` checks availability and active proposals before start; repos without a CODEOWNERS default owner use the ownership action to claim and start the `codeowners` Draft. Notes are optional for every topic (up to 2,000 characters); a `draft-with-input` topic opens the notes box, and the agent asks the engineer when it needs input. The answers are kept with the proposal and count like the notes in the checks (a CODEOWNERS owner) (`apps/web/src/ui/DraftAction.tsx`, `apps/web/src/ui/ClaimDraftAction.tsx`, `apps/web/src/lenses/improve/ImproveLens.tsx`, `apps/web/src/lenses/health/RepoView.tsx`).
 
 Each proposal has a review page with status, owner, explanation, file diffs, left-out files, validation problems, still-to-do items, errors, branch and PR details, expiry, and server-provided actions (`apps/web/src/lenses/improve/ProposalView.tsx:10-173`). It refetches only while drafting or applying (`apps/web/src/api/client.ts:201-207`). Home and repository pages show the server-backed Drafts list, mine-first with an all toggle, status filter, repo/topic search and updated-time sort (`apps/web/src/ui/DraftsList.tsx:10-79`). The old `/repos/<id>/draft/<topic>` URL now redirects to its active proposal or back to the repo (`apps/web/src/lenses/improve/LegacyDraftRedirect.tsx:9-22`).
 

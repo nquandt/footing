@@ -126,7 +126,7 @@ describe("codeowners input", () => {
     expect(checkCodeowners("* @contoso/platform\n/docs/ @alice\n", "", notes)).toBeNull();
     expect(checkCodeowners("# owners\n/docs/ @alice\n", "", notes)).toContain("`*` rule");
     expect(checkCodeowners("* @bob\n", "", notes)).toContain("`*` rule");
-    expect(checkCodeowners("* @contoso/platform\n/src/ @bob\n", "", notes)).toContain("@bob not in --notes");
+    expect(checkCodeowners("* @contoso/platform\n/src/ @bob\n", "", notes)).toContain("@bob not in the notes");
     expect(checkCodeowners("* @contoso/platform\n/src/ @bob\n", "/src/ @bob\n", notes)).toBeNull();
   });
 });

@@ -417,7 +417,9 @@ describe("footing propose <path> --practice", () => {
   test("real git: a CODEOWNERS with owners not from --notes is not committed; no branch, no worktree is left", () => {
     const r = realRefused();
     expect(r.code).toBe(1);
-    expect(r.text).toContain("rejected: CODEOWNERS: @someone-else not in --notes or the CODEOWNERS at HEAD");
+    expect(r.text).toContain(
+      "rejected: CODEOWNERS: @someone-else not in the notes, the answers or the CODEOWNERS at HEAD",
+    );
     expect(r.worktrees).toEqual([]);
     expect(r.branches).toBe("refs/heads/main");
   });
@@ -435,7 +437,9 @@ describe("footing propose <path> --practice", () => {
       },
     });
     expect(r.code).toBe(1);
-    expect(r.text).toContain("rejected: CODEOWNERS: @someone-else not in --notes or the CODEOWNERS at HEAD");
+    expect(r.text).toContain(
+      "rejected: CODEOWNERS: @someone-else not in the notes, the answers or the CODEOWNERS at HEAD",
+    );
     expect(git.branches.has("footing/codeowners-own002")).toBe(false);
     expect(git.calls.some((c) => c[0] === "commit")).toBe(false);
   });

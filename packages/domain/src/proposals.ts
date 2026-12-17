@@ -153,6 +153,10 @@ export const Proposal = z.object({
   verification: DraftVerification.nullable().optional(),
   /** The agent's open questions while the Draft waits for the engineer; null or absent when it does not wait. */
   waiting: DraftWaiting.nullable().optional(),
+  /** The engineer's answers to the agent's questions, oldest first; absent in a record from before 2026-12-17. */
+  answers: z
+    .array(z.object({ questionId: z.string(), title: z.string(), values: z.array(z.string()), at: z.string() }))
+    .optional(),
   /** The Sand session of the last run, in Sand's web app (an https link), when the agent host gives one. */
   sessionUrl: z.string().nullable().optional(),
   stillToDo: z.array(z.string()),

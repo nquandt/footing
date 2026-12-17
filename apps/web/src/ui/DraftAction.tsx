@@ -13,7 +13,9 @@ export function DraftAction({ repoId, topicId, topicTitle, remedy }: Props) {
   const navigate = useNavigate();
   const [notes, setNotes] = useState("");
   const active = activeFor(proposals.data?.items ?? [], repoId, topicId);
-  const needsNotes = remedy === "draft-with-input";
+  // Notes are optional: with none, the agent uses what it knows about the repository. A practice that needs the
+  // team's input (remedy draft-with-input) opens the notes box, and the agent asks when it still needs to know more.
+  const asksForInput = remedy === "draft-with-input";
 
   if (proposals.isPending) return <span className="muted small">Checking for a draft…</span>;
   if (proposals.isError)
@@ -57,20 +59,22 @@ export function DraftAction({ repoId, topicId, topicTitle, remedy }: Props) {
         );
       }}
     >
-      {needsNotes && (
+      <details className="draft-notes" open={asksForInput || undefined}>
+        <summary>Notes for the agent (optional)</summary>
         <label>
-          Notes for the agent
+          {asksForInput
+            ? "Tell the agent what only your team knows. Without notes, the agent asks you when it needs to know."
+            : "Without notes, the agent uses what it finds in the repository."}
           <textarea
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             maxLength={2000}
-            required
             rows={3}
             aria-label={`Notes for the agent about ${topicTitle}`}
           />
         </label>
-      )}
-      <button type="submit" className="primary" disabled={start.isPending || (needsNotes && !notes.trim())}>
+      </details>
+      <button type="submit" className="primary" disabled={start.isPending}>
         {start.isPending ? "Starting…" : "Draft"}
       </button>
       {start.isError && (

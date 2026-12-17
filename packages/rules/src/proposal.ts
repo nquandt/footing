@@ -194,7 +194,8 @@ export function ownerRules(text: string): { pattern: string; owners: string[] }[
 
 /**
  * The problem of a proposed CODEOWNERS, or null: the last `*` rule must name an owner from the notes, and every
- * owner must come from the notes or the CODEOWNERS at the base.
+ * owner must come from the notes or the CODEOWNERS at the base. For a Draft, `notes` also holds the engineer's
+ * answers to the agent's questions: an owner a person gave there counts.
  */
 export function checkCodeowners(proposed: string, before: string, notes: string): string | null {
   const named = ownersIn(notes);
@@ -202,20 +203,30 @@ export function checkCodeowners(proposed: string, before: string, notes: string)
   const rules = ownerRules(proposed);
   const star = rules.filter((r) => r.pattern === "*").at(-1);
   if (!star?.owners.some((o) => named.has(o.toLowerCase()))) {
-    return "CODEOWNERS: the `*` rule must name a default owner given in --notes";
+    return "CODEOWNERS: the `*` rule must name a default owner that a person gave (the notes or an answer)";
   }
   const unknown = [...new Set(rules.flatMap((r) => r.owners).filter((o) => !known.has(o.toLowerCase())))];
-  if (unknown.length) return `CODEOWNERS: ${unknown.join(", ")} not in --notes or the CODEOWNERS at HEAD`;
+  if (unknown.length)
+    return `CODEOWNERS: ${unknown.join(", ")} not in the notes, the answers or the CODEOWNERS at HEAD`;
   return null;
 }
 
-/** What a topic needs before a proposal starts (`remedy: draft-with-input`: notes; `codeowners`: an owner in them). */
-export function checkNotes(topic: Pick<Topic, "id" | "remedy">, notes: string | undefined): string | null {
+/**
+ * What a topic needs before a proposal starts. With `optional` (a Draft in the web app: the agent asks the engineer
+ * when it needs input, or says what is missing), notes are never required. Without it (the local CLI, which has no
+ * way to ask): `remedy: draft-with-input` needs notes, and `codeowners` an owner in them.
+ */
+export function checkNotes(
+  topic: Pick<Topic, "id" | "remedy">,
+  notes: string | undefined,
+  opts: { optional?: boolean } = {},
+): string | null {
   const text = notes?.trim() ?? "";
   if (topic.remedy === "outside-repo") return `practice ${topic.id} is outside the repository: there is no proposal`;
   if (topic.remedy === "guided")
     return `practice ${topic.id} is a guided practice: follow its steps, there is no proposal`;
   if (text.length > MAX_NOTES_CHARS) return `notes: ${text.length} characters, more than ${MAX_NOTES_CHARS}`;
+  if (opts.optional) return null;
   if (topic.remedy === "draft-with-input" && !text) {
     return `practice ${topic.id} needs your input: --notes "<what only your team knows>"${
       topic.id === "codeowners" ? ' (e.g. --notes "Default owner: @your-org/your-team")' : ""

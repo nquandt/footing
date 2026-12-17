@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- A Draft takes no required notes: the notes box is optional for every practice. With no notes, the agent uses what it finds in the repository; for a practice that needs the team's input (for example CODEOWNERS), it asks the engineer, or says what is missing. The engineer's answers are kept with the Draft (`answers` in the proposal API) and count like the notes in the checks: a CODEOWNERS owner that a person answered is valid. The local CLI (`footing propose`) still needs `--notes` for these practices, because it cannot ask.
+- `footing-core` 0.3.0-draft.4: the `codeowners-author` skill (0.2.0) asks for the default owner when the notes do not name one.
 ## 0.13.0
 
 - Engine 0.4: `file-exists` takes `expect: absent` (pass when no file matches, for example a committed personal agent settings file) and `minBytes` (a smaller file is a stub and counts as missing: `too_small`). Its `with` keys are strict. The `files` analyzer (0.4.0) records `files.sizes`. `footing-core` 0.3.0-draft.3 needs engine 0.4 and has no other change.

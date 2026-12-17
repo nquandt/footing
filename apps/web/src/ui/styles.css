@@ -851,11 +851,21 @@ button.pin.pinned {
   justify-items: start;
   gap: 0.4rem;
 }
+.draft-notes {
+  width: 100%;
+}
+.draft-notes summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
 .draft-action label {
   display: grid;
   gap: 0.25rem;
   min-width: min(100%, 20rem);
-  color: var(--text-primary);
+  margin-top: 0.3rem;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
 }
 .draft-action textarea {
   width: 100%;

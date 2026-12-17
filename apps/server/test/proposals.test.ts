@@ -409,9 +409,10 @@ describe("drafts: start", () => {
     expect((await s.start({ topicId: "agents-md" }, "val")).status).toBe(403);
     expect((await s.start({ topicId: "nope" })).status).toBe(404);
     expect((await s.start({ topicId: "archive-or-confirm" })).status).toBe(400);
-    const notes = await s.start({ topicId: "codeowners" });
-    expect(notes.status).toBe(400);
-    expect(notes.body).toMatchObject({ code: "notes_needed" });
+    // Notes are optional, also for a practice that needs the team's input: the agent asks. Too long is refused.
+    expect((await s.start({ topicId: "codeowners", notes: "x".repeat(2001) })).status).toBe(400);
+    const none2 = await s.start({ topicId: "codeowners" });
+    expect((none2.body as { code?: string }).code).not.toBe("notes_needed");
   });
 
   test("one draft per open suggestion, and a daily limit per repository", async () => {
@@ -1180,6 +1181,56 @@ describe("drafts: questions to the engineer (Agent Plane questions.owner)", () =
     const done = (await s.get(body.id)).body;
     expect(done.status).toBe("ready");
     expect(done.verification?.result).toBe("resolved");
+  });
+
+  test("a CODEOWNERS Draft with no notes: the owner the engineer answers makes the file valid", async () => {
+    const owner = (): FakeOutcome => ({
+      runMs: 60_000,
+      outputs: {
+        title: "Add CODEOWNERS",
+        explanation: "The default owner reviews every change.",
+        files: [{ path: ".github/CODEOWNERS", reason: "the default owner", content: "* @contoso/platform\n" }],
+      },
+      ask: {
+        atMs: 5000,
+        questions: [{ id: "q1", title: "Who owns this repository?", options: [], allowOther: true }],
+      },
+    });
+    const s = await setup({ draft: owner });
+    const started = await s.start({ topicId: "codeowners" });
+    expect(started.status).toBe(202);
+    await ticks(s, 6);
+    const answered = await s.call<ProposalDto>(`/api/v1/proposals/${started.body.id}:answer`, {
+      method: "POST",
+      body: JSON.stringify({ questionId: "q1", answer: "@contoso/platform" }),
+    });
+    expect(answered.status).toBe(200);
+    expect(answered.body.answers).toEqual([
+      { title: "Who owns this repository?", values: ["@contoso/platform"], at: expect.any(String) },
+    ]);
+    await s.settle();
+    const done = (await s.get(started.body.id)).body;
+    expect(done.problems).toEqual([]);
+    expect(done.status).toBe("ready");
+    expect(done.files.map((f) => f.path)).toEqual([".github/CODEOWNERS"]);
+  });
+
+  test("a CODEOWNERS owner that no person gave is refused", async () => {
+    const invented = (): FakeOutcome => ({
+      runMs: 60_000,
+      outputs: {
+        title: "Add CODEOWNERS",
+        explanation: "A guess.",
+        files: [{ path: ".github/CODEOWNERS", reason: "a guess", content: "* @contoso/guess\n" }],
+      },
+    });
+    const s = await setup({ draft: invented });
+    const started = await s.start({ topicId: "codeowners" });
+    expect(started.status).toBe(202);
+    await s.settle();
+    const done = (await s.get(started.body.id)).body;
+    expect(done.status).not.toBe("ready");
+    expect(done.problems.join(" ")).toContain("must name a default owner that a person gave");
   });
 
   test("one sub-question shows as the question with its options; several parts take one answer each", async () => {

@@ -107,7 +107,9 @@ describe("checkProposal", () => {
       notes: "Default owner: @org/team",
       before: base({}),
     });
-    expect(invented.problems).toEqual(["CODEOWNERS: @someone-else not in --notes or the CODEOWNERS at HEAD"]);
+    expect(invented.problems).toEqual([
+      "CODEOWNERS: @someone-else not in the notes, the answers or the CODEOWNERS at HEAD",
+    ]);
   });
 });
 

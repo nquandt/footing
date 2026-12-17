@@ -65,6 +65,7 @@ export function toProposalDto(
     noChange: p.noChange ?? null,
     verification: p.verification ?? null,
     waiting: p.waiting ?? null,
+    answers: (p.answers ?? []).map((a) => ({ title: a.title, values: a.values, at: a.at })),
     sessionUrl: p.sessionUrl ?? null,
     stillToDo: p.stillToDo,
     files: p.files.map((f) => ({
