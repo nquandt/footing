@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Footing: repository health</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f7f9}
+a{color:#1b64be}a:hover{color:#0e3d7e}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #191919; background: #f6f7f9; min-height: 1180px">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px; padding: 14px 40px; background: #ffffff; border-bottom: 1px solid #d9dde3">
+<strong style="font-size: 18px">Footing</strong>
+<nav aria-label="Paths" style="display: flex; gap: 4px; flex-wrap: wrap">
+<a href="Main.dc.html" style="padding: 8px 14px; border-radius: 6px; background: #1b64be; color: #ffffff; text-decoration: none; font-weight: 600">Understand</a>
+<a href="Improve.dc.html" style="padding: 8px 14px; border-radius: 6px; color: #191919; text-decoration: none">Improve</a>
+<a href="#" style="padding: 8px 14px; border-radius: 6px; color: #5c6370; text-decoration: none">Guide</a>
+<a href="#" style="padding: 8px 14px; border-radius: 6px; color: #5c6370; text-decoration: none">CLI</a>
+</nav>
+<label style="margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5c6370">Search
+<input type="search" placeholder="Repository or practice" style="padding: 8px 10px; border: 1px solid #d9dde3; border-radius: 6px; width: 240px"></label>
+</header>
+
+<main style="max-width: 1280px; margin: 0 auto; padding: 28px 40px; display: flex; flex-wrap: wrap; gap: 28px">
+<aside style="flex: 1 1 260px; max-width: 300px; display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; font-size: 13px; color: #5c6370">Organization › Team [TEAM]</p>
+<h2 style="margin: 0; font-size: 15px; color: #5c6370; font-weight: 600">Repositories</h2>
+<sc-for list="{{repos}}" as="r" hint-placeholder-count="5">
+<a href="#" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 8px; background: {{r.bg}}; border: 1px solid #eceff3; color: #191919; text-decoration: none">
+<span style="font-weight: 500">{{r.name}}</span>
+<span style="font-size: 13px; color: #5c6370">{{r.open}} open</span>
+</a>
+</sc-for>
+</aside>
+
+<section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<p style="margin: 0; font-size: 13px; color: #5c6370">Understand</p>
+<h1 style="margin: 0; font-size: 28px">[repo-name]</h1>
+<p style="margin: 0; font-size: 14px; color: #5c6370">Health per rule pack. Open a check to see its evidence and why it matters.</p>
+</div>
+<div style="margin-left: auto; display: flex; gap: 8px">
+<a href="Improve.dc.html" style="padding: 10px 14px; border-radius: 6px; border: 1px solid #1b64be; color: #1b64be; text-decoration: none; font-weight: 600">Improve this repo</a>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{packs}}" as="p" hint-placeholder-count="3">
+<div style="background: #ffffff; border: 1px solid {{p.border}}; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><strong>{{p.name}}</strong><span style="font-size: 13px; color: #5c6370">Level {{p.level}} of 4</span></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px" aria-hidden="true">
+<span style="height: 8px; border-radius: 4px; background: {{p.l1}}"></span><span style="height: 8px; border-radius: 4px; background: {{p.l2}}"></span><span style="height: 8px; border-radius: 4px; background: {{p.l3}}"></span><span style="height: 8px; border-radius: 4px; background: {{p.l4}}"></span>
+</div>
+<span style="font-size: 13px; color: #5c6370">{{p.pass}} pass · {{p.fail}} open · {{p.aside}} set aside</span>
+</div>
+</sc-for>
+</div>
+
+<div style="background: #ffffff; border: 1px solid #d9dde3; border-radius: 10px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 18px; border-bottom: 1px solid #eceff3">
+<h2 style="margin: 0; font-size: 17px">Checks: Delivery basics</h2>
+<div role="group" aria-label="Filter" style="margin-left: auto; display: flex; gap: 4px">
+<button style="padding: 6px 12px; border-radius: 999px; border: 1px solid #1b64be; background: #e8f0fb; color: #0e3d7e">Open (3)</button>
+<button style="padding: 6px 12px; border-radius: 999px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Pass (7)</button>
+<button style="padding: 6px 12px; border-radius: 999px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Set aside (1)</button>
+</div>
+</div>
+
+<div style="padding: 18px; display: flex; flex-direction: column; gap: 14px; border-bottom: 1px solid #eceff3; background: #fbfcfd">
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+<span style="font-size: 12px; font-weight: 700; color: #c42f30; border: 1px solid #c42f30; border-radius: 4px; padding: 2px 6px">OPEN</span>
+<strong style="font-size: 16px">CODEOWNERS names an owner for every path</strong>
+<span style="font-size: 13px; color: #5c6370">Level 2 · ownership</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 13px; color: #5c6370; text-transform: uppercase; letter-spacing: .04em">Evidence</h3>
+<pre style="margin: 0; padding: 10px; background: #f0f2f5; border-radius: 6px; font-size: 13px; white-space: pre-wrap">.github/CODEOWNERS: not found
+docs/CODEOWNERS: not found
+CODEOWNERS: not found</pre>
+<span style="font-size: 12px; color: #5c6370">Checked on the default branch, last scan [DATE]</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0; font-size: 13px; color: #5c6370; text-transform: uppercase; letter-spacing: .04em">Why it matters</h3>
+<p style="margin: 0; font-size: 14px; line-height: 1.5">Without owners, nobody is asked to review a change. The rule pack text explains the practice and links to the guide.</p>
+<a href="#" style="font-size: 14px">Read the practice in the guide</a>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button style="padding: 10px 16px; border-radius: 6px; border: 1px solid #1b64be; background: #1b64be; color: #ffffff; font-weight: 600">Draft a fix</button>
+<button style="padding: 10px 16px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Snooze 30 days</button>
+<button style="padding: 10px 16px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Won't adopt…</button>
+</div>
+</div>
+
+<sc-for list="{{checks}}" as="c" hint-placeholder-count="2">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 18px; border-bottom: 1px solid #eceff3">
+<span style="font-size: 12px; font-weight: 700; color: #c42f30; border: 1px solid #c42f30; border-radius: 4px; padding: 2px 6px">OPEN</span>
+<span style="font-weight: 500">{{c.title}}</span>
+<span style="font-size: 13px; color: #5c6370">{{c.meta}}</span>
+<div style="margin-left: auto; display: flex; gap: 6px">
+<button style="padding: 6px 10px; border-radius: 6px; border: 1px solid #1b64be; background: #ffffff; color: #1b64be">Draft</button>
+<button style="padding: 6px 10px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Snooze</button>
+<button style="padding: 6px 10px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Won't adopt</button>
+</div>
+</div>
+</sc-for>
+<p style="margin: 0; padding: 12px 18px; font-size: 13px; color: #5c6370">Set aside: "Branch protection" is snoozed until [DATE] (reason kept). Reopen it from the Set aside filter.</p>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const lv = (n) => [1, 2, 3, 4].map((i) => (i <= n ? ['#84b9f3', '#338ced', '#1b64be', '#0e3d7e'][i - 1] : '#e6e8ec'));
+    const pack = (name, level, pass, fail, aside) => { const c = lv(level); return { name, level, pass, fail, aside, l1: c[0], l2: c[1], l3: c[2], l4: c[3], border: name === 'Delivery basics' ? '#1b64be' : '#d9dde3' }; };
+    return {
+      repos: [
+        { name: '[repo-name]', open: 3, bg: '#e8f0fb' },
+        { name: '[repo-b]', open: 5, bg: '#ffffff' },
+        { name: '[repo-c]', open: 0, bg: '#ffffff' },
+        { name: '[repo-d]', open: 2, bg: '#ffffff' },
+        { name: '[repo-e]', open: 1, bg: '#ffffff' }
+      ],
+      packs: [pack('Delivery basics', 2, 7, 3, 1), pack('Security', 3, 9, 1, 0), pack('Docs', 1, 2, 4, 0)],
+      checks: [
+        { title: 'CI runs on every pull request', meta: 'Level 2 · delivery' },
+        { title: 'README says how to build and test', meta: 'Level 1 · docs' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
