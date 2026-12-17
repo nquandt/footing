@@ -544,6 +544,8 @@ export const ProposalDto = z.object({
   verification: DraftVerification.nullable(),
   /** The agent's open questions while the Draft waits for the engineer; null when it does not wait. */
   waiting: DraftWaiting.nullable(),
+  /** The engineer's answers to the agent, oldest first. Older servers leave it out. */
+  answers: z.array(z.object({ title: z.string(), values: z.array(z.string()), at: z.string() })).optional(),
   /** The Sand session of the last run, in Sand's web app; null when the agent host gives no link. */
   sessionUrl: z.string().nullable(),
   stillToDo: z.array(z.string()),

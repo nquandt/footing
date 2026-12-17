@@ -280,7 +280,9 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       );
     }
     const notes = body.notes?.trim() || undefined;
-    const notesProblem = checkNotes(topic, notes);
+    // Notes are optional for a Draft: with none, the agent uses what it knows about the repository, and asks the
+    // engineer (questions.owner) or says what is missing when only the team knows the answer.
+    const notesProblem = checkNotes(topic, notes, { optional: true });
     if (notesProblem) return fail(400, "notes_needed", notesProblem.replaceAll("--notes", "the notes"));
 
     const now = deps.now();
@@ -544,6 +546,12 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     return { ok: true, value: next };
   }
 
+  /** The notes and the engineer's answers to the agent: the input a person gave, for the proposal checks. */
+  function personInput(p: Proposal): string {
+    const answers = (p.answers ?? []).map((a) => `${a.title}: ${a.values.join(", ")}`);
+    return [p.notes ?? "", ...answers].filter(Boolean).join("\n");
+  }
+
   function touch(p: Proposal, status: ProposalStatus, patch: Partial<Proposal> = {}): Proposal {
     const next = { ...p, ...patch, status, updatedAt: iso(deps.now()) };
     // Only a Draft in progress waits for the engineer.
@@ -690,9 +698,18 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
         return fail(400, "invalid_answer", err.message);
       return fail(503, "agent_unavailable", `The agent host did not take the answer: ${errText(err)}`);
     }
-    await deps.store.tx((u) =>
-      audit(u, principal.userId, "proposal.answer", p, { run: run.id, question: body.questionId }),
-    );
+    // Keep what the engineer answered: an answer is input from a person, like the notes (a CODEOWNERS owner).
+    const answered = {
+      questionId: body.questionId,
+      title: question.title,
+      values: given,
+      at: iso(deps.now()),
+    };
+    await deps.store.tx(async (u) => {
+      const now = (await u.proposals.get(id)) ?? p;
+      await u.proposals.put({ ...now, answers: [...(now.answers ?? []), answered] });
+      await audit(u, principal.userId, "proposal.answer", p, { run: run.id, question: body.questionId });
+    });
     await settle(r, run);
     const next = await deps.store.tx((u) => u.proposals.get(id));
     return { ok: true, value: next ?? p };
@@ -921,7 +938,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       topic: found.topic,
       tree,
       files: out.value.files,
-      notes: p.notes ?? "",
+      notes: personInput(p),
       before: (path) => access.read(p.baseRef, path),
     });
     const fields = {
