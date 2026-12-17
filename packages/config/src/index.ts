@@ -47,8 +47,64 @@ export const TeamConfig = z.object({
    * `agent.propose.requireOptIn` (the default), a repo no opted-in team owns gets no Draft button.
    */
   drafts: z.boolean().default(false),
+  /**
+   * Rule pack ids (from `rulepacks.paths`) that make the team's own view (ADR-0020 decision 6): Footing evaluates them
+   * only for the team's repos, as a `policy` evaluation that never changes the canonical score (ADR-0015). A pack a
+   * team names is not canonical.
+   */
+  packs: z.array(z.string().min(1)).default([]),
 });
 export type TeamConfig = z.infer<typeof TeamConfig>;
+
+/** The ids of the packs that some team names: team packs, never canonical (ADR-0020 decision 6). */
+export function teamPackIds(teams: TeamConfig[]): Set<string> {
+  return new Set(teams.flatMap((t) => t.packs));
+}
+
+/**
+ * Checks `teams[].packs` against the loaded packs: every id must be loaded, and at least one pack must stay canonical.
+ * Throws a ConfigError with every problem.
+ */
+export function checkTeamPacks(teams: TeamConfig[], loadedPackIds: string[]): void {
+  const loaded = new Set(loadedPackIds);
+  const problems: string[] = [];
+  for (const t of teams)
+    for (const p of t.packs)
+      if (!loaded.has(p)) problems.push(`team ${t.id}: pack ${p} is not loaded (add its directory to rulepacks.paths)`);
+  const team = teamPackIds(teams);
+  if (loadedPackIds.length > 0 && loadedPackIds.every((p) => team.has(p))) {
+    problems.push("every loaded pack is a team pack: keep at least one canonical pack (for example footing-core)");
+  }
+  if (problems.length > 0) throw new ConfigError(problems.join("; "));
+}
+
+/** A team key pattern as a regex: `*` spans any characters, the rest is literal, case-insensitive. */
+export function patternToRegex(pattern: string): RegExp {
+  const esc = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp(`^${esc}$`, "i");
+}
+
+/**
+ * The teams that own a repo (docs/specs/ownership.md, first cut): its CODEOWNERS default owners name one of the team's
+ * handles (declared), or its key matches one of the team's repo patterns (configured).
+ */
+export function teamMatcher(
+  teams: TeamConfig[],
+): (item: { key: string; codeowners?: { path?: string | null; defaultOwners?: string[] | null } | null }) => string[] {
+  const compiled = teams.map((t) => ({
+    id: t.id,
+    owners: new Set(t.owners.map((o) => o.toLowerCase())),
+    patterns: t.repos.map(patternToRegex),
+  }));
+  return (item) =>
+    compiled
+      .filter(
+        (t) =>
+          (item.codeowners?.defaultOwners ?? []).some((o) => t.owners.has(o.toLowerCase())) ||
+          t.patterns.some((re) => re.test(item.key)),
+      )
+      .map((t) => t.id);
+}
 
 /**
  * The host of the Agent Run API Footing submits its runs to (docs/specs/agent-tasks.md#port): Agent Plane's

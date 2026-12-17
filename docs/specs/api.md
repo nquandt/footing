@@ -93,7 +93,7 @@ With `--url <address>` (or `FOOTING_URL`) it compares its version with the open 
 Implemented so far (2026-12-08): `/api/v1/me` (person, roles, teams, pins, dev users),
 `PUT|DELETE /api/v1/me/pins/{repoId}` (204; 404 for an unknown repo), `/api/v1/teams`, `/api/v1/repos` (each with
 its `teams`), `/api/v1/repos/{id}` (with checks,
-evidence, facts, level history and collect jobs), `/api/v1/rollups/company?connection=&namespace=&team=` (also the
+evidence, facts, level history, collect jobs, and `teamViews`: the newest result of each team pack), `/api/v1/rollups/company?connection=&namespace=&team=` (also the
 namespace and team rollups; includes each team's goal and repos at it), `/api/v1/rulepacks`, `/api/v1/topics/{id}`, `/api/v1/migration`, `/api/v1/admin/connections`,
 `/api/v1/admin/jobs?status=&connection=`, `/api/v1/admin/usage` (collect jobs' API calls, git requests, bytes).
 `/api/*` answers `401` with no principal and `403` to a principal with no role (an app-only token always; a person no

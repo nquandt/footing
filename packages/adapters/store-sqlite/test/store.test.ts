@@ -190,6 +190,29 @@ describe("sqlite store", () => {
       "git.default_branch.last_commit_at": null,
     });
     expect(await store.read.inventory({ q: "nothing-matches" })).toEqual([]);
+
+    // Team packs (ADR-0020 decision 6): policy assessments, the newest per pack, never in the canonical views.
+    const team = (id: string, packId: string, createdAt: string): typeof assessment => ({
+      ...assessment,
+      id,
+      packId,
+      evaluation: "policy",
+      createdAt,
+    });
+    await store.tx(async (u) => {
+      await u.assessments.create(team("asmt_t1", "team-b", "2026-12-09T00:00:00.000Z"), []);
+      await u.assessments.create(team("asmt_t2", "team-b", "2026-12-11T00:00:00.000Z"), []);
+      await u.assessments.create(team("asmt_t3", "team-a", "2026-12-10T00:00:00.000Z"), []);
+    });
+    expect((await store.tx((u) => u.assessments.latestByPack(repo.id, "policy"))).map((a) => a.id)).toEqual([
+      "asmt_t3",
+      "asmt_t2",
+    ]);
+    expect((await store.tx((u) => u.assessments.latestByPack(repo.id, "canonical"))).map((a) => a.id)).toEqual([
+      "asmt_1",
+    ]);
+    expect((await store.read.inventory())[0]?.assessment?.id).toBe("asmt_1");
+    expect((await store.read.assessmentHistory({ repoId: repo.id })).length).toBe(1);
   });
 
   test("a failing transaction rolls back", async () => {

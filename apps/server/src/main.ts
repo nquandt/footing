@@ -3,7 +3,7 @@ import { handleRunWebhook } from "@footing/agent-tasks";
 import { runScheduledStep } from "@footing/cli";
 import { createAgentRunClient } from "@footing/cli/judge";
 import { connectorRepoAccess } from "@footing/cli/repo-access";
-import { loadConfig, resolvePath } from "@footing/config";
+import { checkTeamPacks, loadConfig, resolvePath } from "@footing/config";
 import { fetchHttpClient } from "@footing/http-fetch";
 import { devIdentityProvider } from "@footing/identity-dev";
 import { easyAuthIdentityProvider, easyAuthWarnings } from "@footing/identity-easyauth";
@@ -36,6 +36,10 @@ const packDirs =
     ? config.rulepacks.paths.map((p) => resolvePath(loaded, p))
     : [fileURLToPath(new URL("../../../rulepacks/footing-core", import.meta.url))];
 const packs = await Promise.all(packDirs.map((d) => loadRulePackDir(d)));
+checkTeamPacks(
+  config.teams,
+  packs.map((p) => p.manifest.metadata.id),
+);
 
 // Run webhooks (agent.judge.callback): check the caller (Easy Auth's principal when deployed, the dev rule locally),
 // the signature when a secret is set, drop repeats, read the run from Agent Plane, keep a signal the judge in the

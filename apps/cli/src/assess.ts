@@ -1,4 +1,5 @@
 import { FACT_CATALOG_VERSION, stampFacts, validateFactValue } from "@footing/analyzers";
+import { teamMatcher, teamPackIds } from "@footing/config";
 import { type Assessment, type Connection, type Fact, newId, type Repository, type Snapshot } from "@footing/domain";
 import { countingHttpClient } from "@footing/http-fetch";
 import type { CollectJobRecord, GitRemote, RemoteHead, RepoRef, UnitOfWork } from "@footing/ports";
@@ -112,6 +113,30 @@ async function repoRef(rt: Runtime, repo: Repository): Promise<RepoRef> {
 }
 
 /**
+ * The packs to evaluate for a repo, each with its evaluation: every canonical pack, and the team packs of the teams
+ * that own the repo (CODEOWNERS default owners or repo patterns, from the snapshot's facts) as `policy` evaluations,
+ * which never change the canonical score (ADR-0020 decision 6, ADR-0015).
+ */
+export function packsForRepo(
+  rt: Pick<Runtime, "loaded">,
+  repo: Pick<Repository, "key">,
+  facts: Fact[],
+  packs: RulePack[],
+): Array<{ pack: RulePack; evaluation: Assessment["evaluation"] }> {
+  const teams = rt.loaded.config.teams;
+  const team = teamPackIds(teams);
+  const owners = facts.find((f) => f.key === "codeowners.default_owners")?.value;
+  const defaultOwners = Array.isArray(owners) ? owners.filter((o): o is string => typeof o === "string") : [];
+  const owning = new Set(teamMatcher(teams)({ key: repo.key, codeowners: { defaultOwners } }));
+  const mine = new Set(teams.filter((t) => owning.has(t.id)).flatMap((t) => t.packs));
+  return packs.flatMap((pack): Array<{ pack: RulePack; evaluation: Assessment["evaluation"] }> => {
+    const id = pack.manifest.metadata.id;
+    if (!team.has(id)) return [{ pack, evaluation: "canonical" as const }];
+    return mine.has(id) ? [{ pack, evaluation: "policy" as const }] : [];
+  });
+}
+
+/**
  * Evaluates the packs over a snapshot's facts. `agent-judgment` checks are judged in between: a first evaluation
  * finds the ones that apply (dependencies met, files present), the judge grades them (cache first, then one Agent
  * Plane run per pack that clones the repo at `commitSha`), and the second evaluation reads the recorded judgments.
@@ -128,7 +153,7 @@ async function assessFacts(
 ) {
   const now = rt.clock.now();
   return Promise.all(
-    packs.map(async (pack) => {
+    packsForRepo(rt, repo, facts, packs).map(async ({ pack, evaluation: kind }) => {
       const first = evaluatePack(pack, facts, { now });
       const requests = judgmentRequests(pack, facts, first);
       let evaluation = first;
@@ -146,7 +171,7 @@ async function assessFacts(
         );
         evaluation = evaluatePack(pack, facts, { now, judgments });
       }
-      return assessmentOf(repo, snapshotId, pack, evaluation, now);
+      return assessmentOf(repo, snapshotId, pack, evaluation, now, kind);
     }),
   );
 }
@@ -157,6 +182,7 @@ function assessmentOf(
   pack: RulePack,
   evaluation: ReturnType<typeof evaluatePack>,
   now: Date,
+  kind: Assessment["evaluation"],
 ) {
   const assessment: Assessment = {
     id: newId("asmt"),
@@ -165,7 +191,7 @@ function assessmentOf(
     packId: pack.manifest.metadata.id,
     packVersion: pack.manifest.metadata.version,
     engineVersion: ENGINE_VERSION,
-    evaluation: "canonical",
+    evaluation: kind,
     policyDigest: null,
     level: evaluation.level,
     levelState: evaluation.levelState,
@@ -175,20 +201,25 @@ function assessmentOf(
   return { assessment, results: evaluation.results.map((r) => ({ ...r, assessmentId: assessment.id })) };
 }
 
-/** assessment.md step 5: the repo's suggestions from the checks with a topic, in the same unit of work. */
+/**
+ * assessment.md step 5: the repo's suggestions from the checks with a topic, in the same unit of work. Only canonical
+ * assessments make suggestions; a team pack's results are the team's view (not built yet: its suggestions).
+ */
 async function suggest(
   u: UnitOfWork,
   rt: Runtime,
   repo: Repository,
-  assessments: Awaited<ReturnType<typeof assessFacts>>,
+  all: Awaited<ReturnType<typeof assessFacts>>,
   packs: RulePack[],
 ) {
+  const assessments = all.filter((a) => a.assessment.evaluation === "canonical");
   const first = assessments[0];
   if (!first) return;
+  const canonical = new Set(assessments.map((a) => a.assessment.packId));
   await recordSuggestions(u, {
     repoId: repo.id,
     assessmentId: first.assessment.id,
-    packs,
+    packs: packs.filter((p) => canonical.has(p.manifest.metadata.id)),
     results: assessments.flatMap((a) => a.results),
     now: rt.clock.now(),
   });

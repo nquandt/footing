@@ -20,6 +20,11 @@ import {
 import type { CollectJobRecord, InventoryRow, RepositoryUpsert, Store, UnitOfWork, UsageRecord } from "@footing/ports";
 import { migrate } from "./migrate.ts";
 
+/** The newest assessment of each pack for one repo and evaluation (AssessmentRepo.latestByPack). */
+const LATEST_BY_PACK = `SELECT a.* FROM assessments a WHERE a.repo_id = ? AND a.evaluation = ? AND a.id = (
+    SELECT b.id FROM assessments b WHERE b.repo_id = a.repo_id AND b.evaluation = a.evaluation AND b.pack_id = a.pack_id
+    ORDER BY b.created_at DESC, b.id DESC LIMIT 1) ORDER BY a.pack_id`;
+
 export { migrate } from "./migrate.ts";
 export { MIGRATIONS } from "./migrations.generated.ts";
 
@@ -469,6 +474,9 @@ export function openSqliteStore(path: string | Database, opts: { readonly?: bool
       async latestForRepo(repoId, evaluation = "canonical") {
         const r = latestAssessment(repoId, evaluation);
         return r ? toAssessment(r) : null;
+      },
+      async latestByPack(repoId, evaluation) {
+        return all(LATEST_BY_PACK, repoId, evaluation).map(toAssessment);
       },
       async results(assessmentId) {
         return all("SELECT * FROM check_results WHERE assessment_id = ? ORDER BY check_id", assessmentId).map(toResult);

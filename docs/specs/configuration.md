@@ -129,7 +129,12 @@ none shows as "No team". `identity.users[]` (local dev only): mock users with `u
 `roles` (default viewer and contributor) and `teams`; the web app switches between them with a cookie. Team
 ids must be unique and users may only name known teams. Example: `footing.config.example.yaml`.
 
-Not built yet: a team choosing its rule packs, team-authored checks, and changing goals from the UI
+`teams[].packs` (default none): the ids of the team's own rule packs from `rulepacks.paths`. Footing evaluates them
+only for the team's repositories, as the team's view; they never change the canonical score
+([rule packs](rule-packs.md#team-packs), [guide](../guides/team-rule-packs.md)). Every id must be a loaded pack, and
+at least one loaded pack must stay canonical.
+
+Not built yet: the team view in the web app, and changing goals from the UI
 (see the [UX review](../research/2026-12-08-ux-review.md)).
 
 ## Policy

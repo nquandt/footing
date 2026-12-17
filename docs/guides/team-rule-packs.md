@@ -36,7 +36,7 @@ Put a rule in your pack when:
 4. Write a topic for each group of checks: what it is, why it helps, what good looks like, and how to do it
    yourself. The topic is the text of a suggestion and of a Draft. With `proposalPaths`, a Draft changes only those
    files.
-5. Try the pack on a checkout. Use a config that names **only your pack** (see the caution below):
+5. Try the pack on a checkout. Use a config that names **only your pack**:
 
    ```yaml
    # team-pack.config.yaml
@@ -66,15 +66,44 @@ Put a rule in your pack when:
   fails repositories that do not use that stack.
 - **Give the reason.** Write `explain.fail` so a developer knows what to change without reading the pack.
 
+## Add the pack to a deployment
+
+Caution: Name the pack in `teams[].packs` when you add it to `rulepacks.paths`. A pack that no team names is a
+canonical pack: it applies to every repository and its level can replace the `footing-core` level.
+
+1. Preview the pack over the repositories that Footing already collected. The preview collects nothing and writes
+   nothing:
+
+   ```sh
+   bun run footing pack preview rulepacks/agent-ready-team --team orders
+   ```
+
+   The output gives the level of each repository, and for each check how many repositories pass, warn, fail, do not
+   apply or read unknown. A repository whose stored facts do not have a fact that the pack needs shows as "needs
+   collection". Judged checks read unknown, because the preview starts no judge run.
+2. Add the pack's directory to `rulepacks.paths`, and its id to the team's `packs`:
+
+   ```yaml
+   rulepacks:
+     paths: [rulepacks/footing-core, rulepacks/agent-ready-team]
+   teams:
+     - id: orders
+       name: Orders
+       owners: ["@your-org/orders"]
+       packs: [agent-ready-team]
+   ```
+
+   Footing refuses a config with a team pack that is not loaded, or with no canonical pack left.
+3. Run `footing assess`. Footing evaluates the pack only for the repositories that the team owns: CODEOWNERS default
+   owners or `repos` patterns. A repository that a team claimed in the web app, without CODEOWNERS or a pattern, does
+   not get the team pack yet.
+
+The result is the team's view. It is a `policy` assessment: it does not change the canonical level, the level
+history or the suggestions (ADR-0015, ADR-0020 decision 6). `footing assess <path>` prints it after the canonical
+result as `team view`, and the repository API (`GET /api/v1/repos/{id}`) gives it in `teamViews`.
+
 ## What is not built yet
 
-Caution: Do not add your pack to the config of a shared Footing deployment yet. Today every pack in
-`rulepacks.paths` applies to every repository, and the inventory shows the newest assessment of any pack. Your
-pack's level can replace the `footing-core` level, and the level history then mixes the two packs.
-
-The next steps (the Footing board has them):
-
-- **Team-scoped packs** (ADR-0020 decision 6): `teams[].packs` names the packs of a team. Footing evaluates them only
-  for the team's repositories, as a team view that never changes the canonical score (ADR-0015).
-- **`footing pack preview`**: before you publish, see on which repositories each check applies and on which it does
-  not.
+- The web app does not show the team view yet.
+- A team pack makes no suggestions and no Drafts yet.
+- Team packs from a repository or a registry (ADR-0020): today the pack directory must be on the Footing host.

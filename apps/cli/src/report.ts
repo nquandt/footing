@@ -49,6 +49,13 @@ export function reportTable(rows: InventoryRow[]): string {
 }
 
 /** Per-check reasons for one repo (used after `footing assess <path>`). */
+/** A team pack's result for one repo (a `policy` assessment): the team's view, not the canonical level. */
+export function teamDetail(a: NonNullable<InventoryRow["assessment"]>): string {
+  const lines = [`  team view  ${a.packId}@${a.packVersion}  level ${a.level} (${a.levelState})`];
+  for (const r of a.results) lines.push(`  ${LABEL[r.status].padEnd(11)} ${r.checkId.padEnd(24)} ${r.reason}`);
+  return lines.join("\n");
+}
+
 export function reportDetail(row: InventoryRow): string {
   if (!row.assessment) return `${row.repo.key}: not assessed yet`;
   const a = row.assessment;

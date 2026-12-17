@@ -91,6 +91,8 @@ connections:
 #     groups: ["<entra-group-id>"]
 #     targetLevel: 1
 #     contacts: [payments-leads@contoso.example]
+#     # The team's own rule packs (loaded from rulepacks.paths): evaluated only for its repos, as its view.
+#     # packs: [agent-ready-team]
 
 # Deployed (identity.kind easyauth): signing in gives no role. Roles come from the sign-in app's app roles
 # (Footing.Viewer, Footing.Contributor, Footing.Admin) or these lists; app-only tokens never get one on /api

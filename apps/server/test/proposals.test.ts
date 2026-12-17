@@ -67,6 +67,7 @@ const TEAM: TeamConfig = {
   targetLevel: 1,
   contacts: [],
   drafts: true,
+  packs: [],
 };
 
 /** A repository in memory: trees by commit, file texts by commit and path, and pull requests. */
