@@ -21,7 +21,6 @@ const LENSES = [
   { to: "/health", label: "Organization" },
   { to: "/inventory", label: "Repos" },
   { to: "/improve", label: "Improve" },
-  { to: "/migration", label: "Migration" },
   { to: "/guide", label: "Guide" },
   { to: "/cli", label: "CLI" },
 ] as const;

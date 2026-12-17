@@ -13,7 +13,6 @@ import { ImproveLens } from "./lenses/improve/ImproveLens.tsx";
 import { LegacyDraftRedirect } from "./lenses/improve/LegacyDraftRedirect.tsx";
 import { ProposalView } from "./lenses/improve/ProposalView.tsx";
 import { InventoryLens } from "./lenses/inventory/InventoryLens.tsx";
-import { MigrationLens } from "./lenses/migration/MigrationLens.tsx";
 import { TeamView } from "./lenses/teams/TeamView.tsx";
 import { NotFound, RouteError, Shell } from "./shell/Shell.tsx";
 
@@ -111,13 +110,6 @@ const improveRoute = createRoute({
   component: ImproveLens,
 });
 
-const migrationRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/migration",
-  validateSearch: (s: Search) => pick(s, ["project", "q"] as const),
-  component: MigrationLens,
-});
-
 const adminRoute = createRoute({ getParentRoute: () => rootRoute, path: "/admin", component: AdminLens });
 const adminIndexRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -156,7 +148,6 @@ const routeTree = rootRoute.addChildren([
   draftRoute,
   proposalRoute,
   improveRoute,
-  migrationRoute,
   adminRoute.addChildren([
     adminIndexRoute,
     adminConnectionsRoute,

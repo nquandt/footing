@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Web: the Migration page is gone; the app is about repositories and their health. `GET /api/v1/migration` stays.
+
 ## 0.13.1
 
 - A Draft takes no required notes: the notes box is optional for every practice. With no notes, the agent uses what it finds in the repository; for a practice that needs the team's input (for example CODEOWNERS), it asks the engineer, or says what is missing. The engineer's answers are kept with the Draft (`answers` in the proposal API) and count like the notes in the checks: a CODEOWNERS owner that a person answered is valid. The local CLI (`footing propose`) still needs `--notes` for these practices, because it cannot ask.
