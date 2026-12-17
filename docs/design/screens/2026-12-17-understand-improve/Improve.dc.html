@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Footing: improve a practice</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f6f7f9}
+a{color:#1b64be}a:hover{color:#0e3d7e}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #191919; background: #f6f7f9; min-height: 1180px">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px; padding: 14px 40px; background: #ffffff; border-bottom: 1px solid #d9dde3">
+<strong style="font-size: 18px">Footing</strong>
+<nav aria-label="Paths" style="display: flex; gap: 4px; flex-wrap: wrap">
+<a href="Main.dc.html" style="padding: 8px 14px; border-radius: 6px; color: #191919; text-decoration: none">Understand</a>
+<a href="Improve.dc.html" style="padding: 8px 14px; border-radius: 6px; background: #1b64be; color: #ffffff; text-decoration: none; font-weight: 600">Improve</a>
+<a href="#" style="padding: 8px 14px; border-radius: 6px; color: #5c6370; text-decoration: none">Guide</a>
+<a href="#" style="padding: 8px 14px; border-radius: 6px; color: #5c6370; text-decoration: none">CLI</a>
+</nav>
+<label style="margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5c6370">Search
+<input type="search" placeholder="Repository or practice" style="padding: 8px 10px; border: 1px solid #d9dde3; border-radius: 6px; width: 240px"></label>
+</header>
+
+<main style="max-width: 1280px; margin: 0 auto; padding: 28px 40px; display: flex; flex-wrap: wrap; gap: 28px">
+<aside style="flex: 1 1 260px; max-width: 320px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; color: #5c6370; font-weight: 600">Practices, most repos first</h2>
+<sc-for list="{{practices}}" as="p" hint-placeholder-count="5">
+<a href="#" style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; background: {{p.bg}}; border: 1px solid #eceff3; color: #191919; text-decoration: none">
+<span style="font-weight: 500">{{p.name}}</span>
+<span style="font-size: 13px; color: #5c6370">{{p.pack}} · {{p.count}} repos need it</span>
+</a>
+</sc-for>
+</aside>
+
+<section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<p style="margin: 0; font-size: 13px; color: #5c6370">Improve · Delivery basics · Level 2</p>
+<h1 style="margin: 0; font-size: 28px">CODEOWNERS names an owner for every path</h1>
+<p style="margin: 0; font-size: 14px; color: #5c6370; max-width: 720px">The repositories below do not follow this practice yet. Draft a fix for one or many, or set them aside with a reason.</p>
+</div>
+
+<div style="background: #ffffff; border: 1px solid #d9dde3; border-radius: 10px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 18px; border-bottom: 1px solid #eceff3; background: #e8f0fb; border-radius: 10px 10px 0 0">
+<strong style="font-size: 14px">3 selected</strong>
+<button style="padding: 8px 14px; border-radius: 6px; border: 1px solid #1b64be; background: #1b64be; color: #ffffff; font-weight: 600">Draft for 3 repos</button>
+<button style="padding: 8px 14px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Snooze 30 days</button>
+<button style="padding: 8px 14px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Won't adopt…</button>
+<span style="margin-left: auto; font-size: 13px; color: #5c6370">Each Draft is one pull request per repo</span>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 14px">
+<thead>
+<tr style="text-align: left; color: #5c6370">
+<th scope="col" style="padding: 10px 18px; font-weight: 600; width: 40px; font-size: 12px">Pick</th>
+<th scope="col" style="padding: 10px 8px; font-weight: 600">Repository</th>
+<th scope="col" style="padding: 10px 8px; font-weight: 600">Team</th>
+<th scope="col" style="padding: 10px 8px; font-weight: 600">Evidence</th>
+<th scope="col" style="padding: 10px 8px; font-weight: 600">State</th>
+<th scope="col" style="padding: 10px 18px; font-weight: 600; text-align: right">Actions</th>
+</tr>
+</thead>
+<tbody>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+<tr style="border-top: 1px solid #eceff3">
+<td style="padding: 12px 18px"><input type="checkbox" defaultChecked="{{r.selected}}" aria-label="Select {{r.repo}}"></td>
+<td style="padding: 12px 8px"><a href="Main.dc.html">{{r.repo}}</a></td>
+<td style="padding: 12px 8px; color: #5c6370">{{r.team}}</td>
+<td style="padding: 12px 8px; color: #5c6370">{{r.evidence}}</td>
+<td style="padding: 12px 8px">{{r.state}}</td>
+<td style="padding: 12px 18px; text-align: right; white-space: nowrap">
+<button style="padding: 6px 10px; border-radius: 6px; border: 1px solid #1b64be; background: #ffffff; color: #1b64be">Draft</button>
+<button style="padding: 6px 10px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Snooze</button>
+<button style="padding: 6px 10px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Won't adopt</button>
+</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+
+<div style="background: #ffffff; border: 1px solid #d9dde3; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Set aside (2)</h2>
+<p style="margin: 0; font-size: 13px; color: #5c6370">Snoozed and won't-adopt repositories stay here with their reasons until someone reopens them.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 8px; border-top: 1px solid #eceff3">
+<span style="font-weight: 500">[repo-f]</span><span style="font-size: 13px; color: #885600">Snoozed until [DATE]</span><span style="font-size: 13px; color: #5c6370">"After the platform move"</span>
+<button style="margin-left: auto; padding: 6px 10px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Reopen</button>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 8px; border-top: 1px solid #eceff3">
+<span style="font-weight: 500">[repo-g]</span><span style="font-size: 13px; color: #5c6370">Won't adopt</span><span style="font-size: 13px; color: #5c6370">"Archived next quarter"</span>
+<button style="margin-left: auto; padding: 6px 10px; border-radius: 6px; border: 1px solid #d9dde3; background: #ffffff; color: #191919">Reopen</button>
+</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const sel = (name) => (name === 'CODEOWNERS for every path' ? '#e8f0fb' : '#ffffff');
+    return {
+      practices: [
+        { name: 'CODEOWNERS for every path', pack: 'Delivery basics', count: 5 },
+        { name: 'CI runs on every pull request', pack: 'Delivery basics', count: 4 },
+        { name: 'README says how to build and test', pack: 'Docs', count: 4 },
+        { name: 'Dependency updates are on', pack: 'Security', count: 2 },
+        { name: 'Branch protection on main', pack: 'Security', count: 1 }
+      ].map((p) => ({ ...p, bg: sel(p.name) })),
+      rows: [
+        { repo: '[repo-name]', team: '[TEAM]', evidence: 'No CODEOWNERS file', state: 'Open', selected: true },
+        { repo: '[repo-b]', team: '[TEAM]', evidence: 'No CODEOWNERS file', state: 'Open', selected: true },
+        { repo: '[repo-d]', team: '[TEAM-2]', evidence: 'src/ has no owner', state: 'Open', selected: true },
+        { repo: '[repo-e]', team: '[TEAM-2]', evidence: 'No CODEOWNERS file', state: 'Draft open (PR)', selected: false },
+        { repo: '[repo-h]', team: '[TEAM-3]', evidence: 'Owner team is empty', state: 'Open', selected: false }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
