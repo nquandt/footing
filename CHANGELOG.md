@@ -5,6 +5,9 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Engine 0.4: `file-exists` takes `expect: absent` (pass when no file matches, for example a committed personal agent settings file) and `minBytes` (a smaller file is a stub and counts as missing: `too_small`). Its `with` keys are strict. The `files` analyzer (0.4.0) records `files.sizes`. `footing-core` 0.3.0-draft.3 needs engine 0.4 and has no other change.
+- An example team pack, `examples/rulepacks/agent-ready-team`, and a guide, `docs/guides/team-rule-packs.md`: root context files with content, a security policy with a private channel, no personal agent settings in git. It is not bundled.
+
 ## 0.12.2
 
 - A Draft question with sub-questions or form fields shows each part: one sub-question shows as the question with its options; several parts show one answer box (or choice) each, and `:answer` takes `answers` (one for each part, in order). Before, Footing showed the joined text with no options. Found in the POC test of the questions.

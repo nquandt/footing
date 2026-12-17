@@ -1,0 +1,59 @@
+# Level 1: the three root files an agent reads first. This team requires them at the root, because many agent
+# tools load only the root path. A file under minBytes is a stub: it gives an agent no more than no file.
+# footing-core asks less (AGENTS.md at level 1, architecture docs anywhere at level 3); that is the team's choice.
+- id: team.readme
+  title: README.md at the root with content
+  action: Write a README.md that says what the project is and how to set it up and run it
+  category: team-ready
+  level: 1
+  required: true
+  topic: context-files
+  type: file-exists
+  with: { paths: ["README.md"], rootRequired: true, minBytes: 200 }
+  explain:
+    pass: "Found {{matches[0]}}."
+    fail: "No README.md at the root, or only a stub (under 200 bytes)."
+
+- id: team.agents
+  title: AGENTS.md at the root with content
+  action: Write an AGENTS.md with the build, test and lint commands and the rules an agent must follow
+  category: team-ready
+  level: 1
+  required: true
+  topic: context-files
+  type: file-exists
+  with: { paths: ["AGENTS.md"], rootRequired: true, minBytes: 200 }
+  explain:
+    pass: "Found {{matches[0]}}."
+    fail: "No AGENTS.md at the root, or only a stub (under 200 bytes)."
+
+- id: team.architecture
+  title: ARCHITECTURE.md at the root with content
+  action: Write an ARCHITECTURE.md with the main parts, how data flows between them and where the code is
+  category: team-ready
+  level: 1
+  required: true
+  topic: context-files
+  type: file-exists
+  with: { paths: ["ARCHITECTURE.md"], rootRequired: true, minBytes: 200 }
+  explain:
+    pass: "Found {{matches[0]}}."
+    fail: "No ARCHITECTURE.md at the root, or only a stub (under 200 bytes)."
+
+# Informs only (not required): a template left in place. Some teams keep TODO lists in a README on purpose; a team
+# that does not, makes this required.
+- id: team.no-placeholders
+  title: The context files have no template placeholders
+  action: Replace the TODO, TBD and placeholder text in the context files
+  category: team-hygiene
+  topic: context-files
+  severity: low
+  type: file-content
+  with:
+    paths: ["README.md", "AGENTS.md", "ARCHITECTURE.md"]
+    regex: "\\b(TODO|TBD)\\b|lorem ipsum|<fill[ -]in>"
+    ignoreCase: true
+    expect: no-match
+  explain:
+    pass: "No placeholder text in the context files."
+    fail: "Placeholder text in {{match}}."

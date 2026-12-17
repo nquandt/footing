@@ -1,0 +1,46 @@
+# Level 2: an agent that finds a vulnerability, and the people who review its work, know where to report it; and the
+# repository does not carry one person's agent settings.
+- id: team.security-policy
+  title: A security policy exists
+  action: Add a SECURITY.md that says how to report a vulnerability in private
+  category: team-ready
+  level: 2
+  required: true
+  topic: security-policy
+  type: file-exists
+  with: { paths: ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"] }
+  explain:
+    pass: "Found {{matches[0]}}."
+    fail: "No SECURITY.md at the root, in .github/ or in docs/ (the places GitHub reads)."
+
+- id: team.security-private-channel
+  title: The security policy gives a private way to report
+  action: Name a private report channel in SECURITY.md (a security advisory link or a security mailbox)
+  category: team-ready
+  level: 2
+  required: true
+  topic: security-policy
+  dependsOn: [team.security-policy]
+  type: file-content
+  with:
+    paths: ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"]
+    regex: "security/advisories|privately|private vulnerability report|security@"
+    ignoreCase: true
+  explain:
+    pass: "Private channel: {{match}}"
+    fail: "The security policy names no private channel; a public issue discloses the problem to everyone."
+
+- id: team.no-personal-agent-files
+  title: No personal agent settings are committed
+  action: Remove the personal agent files from git and add them to .gitignore
+  category: team-ready
+  level: 2
+  required: true
+  topic: personal-agent-files
+  type: file-exists
+  with:
+    expect: absent
+    paths: [".claude/settings.local.json", "CLAUDE.local.md", "**/CLAUDE.local.md"]
+  explain:
+    pass: "No personal agent settings in the repository."
+    fail: "Committed personal agent settings: {{matches[0]}}."

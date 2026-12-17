@@ -43,6 +43,7 @@ describe("files analyzer", () => {
       "AGENTS.md": ["AGENTS.md"],
       "CLAUDE.md": [],
     });
+    expect(facts.find((f) => f.key === "files.sizes")?.value).toEqual({ "AGENTS.md": 4, "apps/web/AGENTS.md": 1 });
     const digest1 = facts.find((f) => f.key === "files.tree_digest")?.value;
     const digest2 = (await a.run({ files, facts: reader })).find((f) => f.key === "files.tree_digest")?.value;
     expect(digest1).toBe(digest2);
@@ -181,10 +182,10 @@ describe("runAnalyzers", () => {
     });
     expect(out.problems).toEqual([]);
     const present = out.facts.find((f) => f.key === "files.present");
-    expect(present?.source).toBe("analyzer:files@0.3.0");
+    expect(present?.source).toBe("analyzer:files@0.4.0");
     expect(present?.observedAt).toBe("2026-12-08T10:00:00.000Z");
     expect(out.collectorVersions).toEqual({
-      "analyzer:files": "0.3.0",
+      "analyzer:files": "0.4.0",
       "analyzer:tech-detect": "0.1.0",
       "analyzer:codeowners": "0.1.0",
     });

@@ -1,0 +1,21 @@
+# An example team pack (docs/guides/team-rule-packs.md). A team copies this directory into its own rule-pack
+# repository, changes the owners and the checks, and adds the pack for the repositories it owns. It is not bundled:
+# Footing loads it only when a config names it (rulepacks.paths, or a team's packs).
+apiVersion: footing.dev/v1
+kind: RulePack
+metadata:
+  id: agent-ready-team
+  version: 0.1.0
+  title: Agent-ready repositories (example team pack)
+  owners: ["@your-org/your-team"]
+engine: ">=0.4.0 <0.5.0"
+levels:
+  - { id: 1, name: Briefed, summary: An agent finds the readme, its instructions and a map of the system at the root }
+  - {
+      id: 2,
+      name: Guarded,
+      summary: Security reports have a private channel and no personal agent settings are committed,
+    }
+categories:
+  - { id: team-ready, levelled: true }
+  - { id: team-hygiene, levelled: false }

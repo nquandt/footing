@@ -40,7 +40,8 @@ function fileFacts(present: Record<string, string[]>, lines: Record<string, stri
       return [k, hit ? { files: ["f"], matches: [{ path: "f", line: 1, text: hit[1] }] } : { files: [], matches: [] }];
     }),
   );
-  return [fact("files.present", p), fact("files.content_probes", probes)];
+  const sizes = Object.fromEntries(Object.values(p).flatMap((paths) => paths.map((x) => [x, 1000])));
+  return [fact("files.present", p), fact("files.sizes", sizes), fact("files.content_probes", probes)];
 }
 
 // A repo that meets every level: keys of `lines` pick probes by a fragment of their regex.
@@ -199,9 +200,9 @@ describe("footing-core pack", () => {
     const pack = await loadRulePackDir(CORE_DIR);
     const r = evaluatePack(
       pack,
-      healthyFacts([
-        fileFacts({ ...HEALTHY_FILES, "AGENTS.md": [], "**/AGENTS.md": ["docs/AGENTS.md"] }, HEALTHY_LINES)[0] as Fact,
-      ]),
+      healthyFacts(
+        fileFacts({ ...HEALTHY_FILES, "AGENTS.md": [], "**/AGENTS.md": ["docs/AGENTS.md"] }, HEALTHY_LINES).slice(0, 2),
+      ),
       { now },
     );
     expect(statuses(r)["agents-md.present"]).toBe("fail");
@@ -270,7 +271,7 @@ describe("footing-core pack", () => {
 const MANIFEST = `apiVersion: footing.dev/v1
 kind: RulePack
 metadata: { id: test-pack, version: 1.0.0, title: Test }
-engine: ">=0.3.0 <0.4.0"
+engine: ">=0.4.0 <0.5.0"
 levels: [{ id: 1, name: One }, { id: 2, name: Two }, { id: 3, name: Three }]
 categories: [{ id: ready, levelled: true }, { id: health, levelled: false }]
 parameters:
@@ -296,7 +297,7 @@ describe("loader lint", () => {
       expect(e).toBeInstanceOf(RulePackError);
       const problems = (e as RulePackError).problems.join("\n");
       expect(problems).toContain("unknown topic missing");
-      expect(problems).toContain('check type "llm-vibes" is not supported by engine 0.3.0');
+      expect(problems).toContain('check type "llm-vibes" is not supported by engine 0.4.0');
       expect(problems).toContain("unknown category nope");
       expect(problems).toContain("op equals needs a value");
       expect(problems).toContain("level set in non-levelled category");
@@ -312,7 +313,7 @@ describe("loader lint", () => {
 - { id: a.two, category: health, type: fact, with: { fact: x, op: nonEmpty }, dependsOn: [a.one] }
 `),
     ).toThrow("dependsOn cycle");
-    expect(() => pack("[]", MANIFEST.replace(">=0.3.0 <0.4.0", ">=1.0.0"))).toThrow("pack needs engine >=1.0.0");
+    expect(() => pack("[]", MANIFEST.replace(">=0.4.0 <0.5.0", ">=1.0.0"))).toThrow("pack needs engine >=1.0.0");
   });
 });
 
@@ -548,5 +549,67 @@ criteria:
     ).toEqual([
       ["agents-md.accurate", ["AGENTS.md"], { "files.present": expect.any(Object), "tech.build_tools": ["bun"] }],
     ]);
+  });
+});
+
+describe("file-exists: expect and minBytes (engine 0.4)", () => {
+  const CHECKS = `
+- { id: doc.present, category: health, type: file-exists, with: { paths: [DOC.md, "**/DOC.md"], rootRequired: true, minBytes: 100 } }
+- { id: local.absent, category: health, type: file-exists, with: { paths: [".agent/settings.local.json"], expect: absent } }
+`;
+  const p = parseRulePack({ "pack.yaml": MANIFEST, "checks/a.yaml": CHECKS });
+  const run = (present: Record<string, string[]>, sizes: Record<string, number | null> | null) => {
+    const facts = [fact("files.present", present)];
+    if (sizes) facts.push(fact("files.sizes", sizes));
+    const r = evaluatePack(p, facts, { now });
+    return (id: string) => r.results.find((x) => x.checkId === id);
+  };
+  const files = (doc: string[], local: string[] = []) => ({
+    "DOC.md": doc.filter((x) => !x.includes("/")),
+    "**/DOC.md": doc,
+    ".agent/settings.local.json": local,
+  });
+
+  test("a root file at or over minBytes passes", () => {
+    expect(run(files(["DOC.md"]), { "DOC.md": 100 })("doc.present")).toMatchObject({ status: "pass", reason: "found" });
+  });
+
+  test("a root file under minBytes is a stub: fail too_small, even with a big nested copy", () => {
+    const r = run(files(["DOC.md", "pkg/DOC.md"]), { "DOC.md": 14, "pkg/DOC.md": 5000 })("doc.present");
+    expect(r).toMatchObject({ status: "fail", reason: "too_small" });
+    expect(r?.evidence).toMatchObject({ small: ["DOC.md"], matches: ["pkg/DOC.md"] });
+  });
+
+  test("no file: fail not_found", () => {
+    expect(run(files([]), {})("doc.present")).toMatchObject({ status: "fail", reason: "not_found" });
+  });
+
+  test("a null size (over the clone's blob limit) counts as large", () => {
+    expect(run(files(["DOC.md"]), { "DOC.md": null })("doc.present")?.status).toBe("pass");
+  });
+
+  test("minBytes without files.sizes is unknown, never a guess", () => {
+    expect(run(files(["DOC.md"]), null)("doc.present")?.status).toBe("unknown");
+    expect(run(files(["DOC.md"]), {})("doc.present")).toMatchObject({
+      status: "unknown",
+      reason: "size_not_collected",
+    });
+  });
+
+  test("expect absent: pass when no file matches, fail when one does", () => {
+    expect(run(files([]), {})("local.absent")).toMatchObject({ status: "pass", reason: "absent" });
+    const r = run(files([], [".agent/settings.local.json"]), {})("local.absent");
+    expect(r).toMatchObject({ status: "fail", reason: "found" });
+    expect(r?.evidence).toMatchObject({ matches: [".agent/settings.local.json"] });
+  });
+
+  test("the loader refuses minBytes with expect absent and unknown with keys", () => {
+    const bad = (w: string) => () =>
+      parseRulePack({
+        "pack.yaml": MANIFEST,
+        "checks/a.yaml": `- { id: x, category: health, type: file-exists, with: ${w} }`,
+      });
+    expect(bad("{ paths: [A], expect: absent, minBytes: 10 }")).toThrow(RulePackError);
+    expect(bad("{ paths: [A], minByte: 10 }")).toThrow(RulePackError);
   });
 });

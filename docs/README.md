@@ -6,6 +6,7 @@
 - [Roadmap](roadmap.md) · [Phase 2 and 3 build plan](plans/phase-2-3-build-plan.md)
 - [Open questions](open-questions.md)
 - [Glossary](glossary.md)
+- [Guide: a rule pack for your team](guides/team-rule-packs.md)
 
 ## Specs
 
