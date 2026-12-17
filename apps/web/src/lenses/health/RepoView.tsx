@@ -11,6 +11,7 @@ import { PinButton } from "../../ui/PinButton.tsx";
 import { goalFor, humanReason, nextStep } from "../../ui/repoStatus.ts";
 import { ScrollTable } from "../../ui/ScrollTable.tsx";
 import { StatusChip } from "../../ui/StatusChip.tsx";
+import { SuggestionActions } from "../../ui/SuggestionActions.tsx";
 import { ErrorNote, Loading } from "../../ui/states.tsx";
 import { TrendChart } from "../../ui/TrendChart.tsx";
 
@@ -184,6 +185,7 @@ export function RepoView() {
                   ) : (
                     <span className="muted small">Use the practice steps in Improve.</span>
                   )}
+                  <SuggestionActions s={suggestion} me={me.data?.userId} />
                 </li>
               );
             })}

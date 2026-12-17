@@ -6,6 +6,7 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 ## Unreleased
 
 - Web: the Migration page is gone; the app is about repositories and their health. `GET /api/v1/migration` stays.
+- Web: the repository page has Snooze 30 days and Won't adopt (with a reason) on each open opportunity, the same as Improve. First step of the Understand and Improve screens (`docs/design/screens/2026-12-17-understand-improve/`).
 
 ## 0.13.1
 
