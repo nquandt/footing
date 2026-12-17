@@ -8,7 +8,6 @@ import type {
   ConnectionDto,
   DraftAvailability,
   MeResponse,
-  MigrationDto,
   OwnershipDto,
   ProposalActionName,
   ProposalDto,
@@ -150,8 +149,6 @@ export const useTopic = (id: string | null) =>
     enabled: id !== null,
     staleTime: 5 * 60_000,
   });
-export const useMigration = () =>
-  useQuery({ queryKey: ["migration"], queryFn: () => get<MigrationDto>("/api/v1/migration") });
 export const useConnections = () =>
   useQuery({ queryKey: ["connections"], queryFn: () => get<{ items: ConnectionDto[] }>("/api/v1/admin/connections") });
 export const useJobs = (filter: { status?: string; connection?: string }) =>

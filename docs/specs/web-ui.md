@@ -18,7 +18,6 @@ Every lens exists over the read API, ahead of its phase, so the local data can b
 | `/repos/{id}` | Repo | where it stands against its goal and the one next step; checks split into level and repo health; technical details collapsed; manual claim, claim-and-draft, release and history when CODEOWNERS has no default owner |
 | `/inventory?q=&platform=&connection=&namespace=&level=&owner=&team=&pinned=&check=&status=&archived=&sort=&dir=` | Repos | quick filters (pinned, my teams, no owner…), claimed ownership state and a link into claim-and-draft from the no-team view; CSV export |
 | `/improve?topic=&scope=&q=&sort=` | Improve | scope `mine` (default), a team id, or `all`; personal claims are in `mine`; unowned CODEOWNERS opportunities link to claim-and-draft |
-| `/migration?project=&q=` | Migration | status is "not tracked" until Phase 4 |
 | `/admin/{connections,jobs,usage,rulepacks}` | Admin (read-only) | |
 
 People and teams: the header has a "view as" picker over the mock users in `identity.users` (local dev
@@ -52,7 +51,6 @@ apps/web/src/
     inventory/      Phase 1
     health/         Phase 2  (company / team / repo views)
     improve/        Phase 3
-    migration/      Phase 4
     admin/          Phase 1+ (connections, jobs, policies, rule packs, usage)
 ```
 
@@ -84,9 +82,11 @@ GitHub Copilot** step: it shows the device code and verification link from
 `POST /api/v1/me/model-login`, then polls `GET /api/v1/me/model-login` until the state is `linked`
 (states: not linked, pending, linked, expired). The engineer can unlink it from the same place.
 
-### Migration (Phase 4)
+### Migration (removed)
 
-ADO repos with status, linked GitHub repo, last ADO push, owner. Rollups per ADO project and team.
+The web app has no Migration page: Footing is about repositories and their health, on GitHub and Azure DevOps
+alike. The API keeps `GET /api/v1/migration` (the Azure DevOps repos with project, last change and owner) for
+scripts and the CSV export.
 
 ### Admin
 
