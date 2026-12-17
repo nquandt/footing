@@ -71,6 +71,7 @@ Phase column = earliest phase that needs it ([roadmap](../roadmap.md)).
 | --- | --- | --- | --- |
 | `files.tree_digest` | string | analyzer `files` | 1 |
 | `files.present` | `Record<pattern, string[]>` for patterns declared by the active rule pack(s) | analyzer `files` | 1 |
+| `files.sizes` | `Record<path, number \| null>`: the bytes of each file in `files.present`; `null` for a blob over the clone's blob limit (a large file) | analyzer `files` | 1 |
 | `files.content_probes` | `Record<probeKey, {files[], matches: {path, line, text}[]}>` for `file-content` checks (files ≤ 512 KB, 20 matches) | analyzer `files` | 1 |
 | `files.content_ref` | `Record<path, {hash, size, text, truncated}>` for paths declared by agent-judgment checks (text ≤ 64 KiB, at most 20 files; a `blobRef` replaces `text` once the blob store exists) | analyzer `files` | 2 |
 | `tech.languages` | `{name, bytes}[]` | connector (platform stats) or analyzer | 1 |

@@ -20,7 +20,7 @@ import {
 import { satisfies } from "./semver.ts";
 import { templateVars } from "./template.ts";
 
-export const ENGINE_VERSION = "0.3.0";
+export const ENGINE_VERSION = "0.4.0";
 
 export class RulePackError extends Error {
   constructor(readonly problems: string[]) {

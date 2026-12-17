@@ -127,16 +127,24 @@ parameters:                         # defaults; overridable per archetype and by
 | `explain` | Mustache templates over the check's evidence. |
 | `historyWindowDays` | Optional. The commit history the check reads, in days. Collect fetches the longest window of the active pack (`git fetch --shallow-since`, [ADR-0019](../adr/0019-collect-content-from-a-clone.md)); with none, only the head commit is read. |
 
-### Check types (engine v0.3)
+### Check types (engine v0.4)
 
 | Type | `with` | Evidence |
 | --- | --- | --- |
-| `file-exists` | `paths[]`, `rootRequired?`, `minBytes?` | matched paths |
+| `file-exists` | `paths[]`, `rootRequired?`, `expect?` (`present` \| `absent`), `minBytes?` (only with `present`) | matched paths; `small`: files under `minBytes` |
 | `file-content` | `paths[]`, `regex`, `ignoreCase?`, `expect?` (`match` \| `no-match`) | files read, matched lines (`match` = first) |
 | `fact` | `fact`, `op` (`equals`, `notEquals`, `in`, `nonEmpty`, `empty`, `gte`, `lte`, `contains`), `value?` | fact value |
 | `fact-age` | `fact` (datetime), `maxAgeDays` | age in days |
 | `all` / `any` | `checks[]` (inline) | child results |
 | `agent-judgment` | `rubric` (pack path), `skill` (pack skill name), `files[]` (patterns), `facts[]` (keys; `tech.*` = every key under `tech.`), `thresholds` (`pass`, `warn`; score ≥ `pass` → pass, ≥ `warn` → warn, else fail) | score, per-criterion scores, rationale and quotes, summary, suggestions, rubric, skill, model, files, `cached` |
+
+`file-exists` (engine 0.4): `expect: absent` passes when no file matches (for example a committed personal settings
+file) and fails with the matches. `minBytes` makes a matching file smaller than the limit count as missing: the check
+fails with `too_small` and lists it in `small`. A stub (a heading and a TODO) is present but gives an agent nothing.
+The sizes come from the fact `files.sizes`; a snapshot without it reads `unknown` and is collected again. A blob over
+the clone's blob limit has no size and counts as large. `footing-core` does not use `minBytes`: a short file with real
+commands is not a stub, and the judge grades the content. The `with` keys of `file-exists` are strict: an unknown key
+is a load error, not a key the engine skips.
 
 `agent-judgment` (engine 0.3) keeps the engine pure: it never calls a model. The assess process evaluates the pack,
 takes the `agent-judgment` checks that came out `unknown`/`judge_not_run` (dependencies met, in scope, files
@@ -193,6 +201,14 @@ tell a TypeScript and Rust repo to upgrade .NET, count against its level, or off
    libraries and docs repos that have no dependencies to run; they need `appliesTo` on the archetype (gap
    1). The compile-time checks already match many stacks, but a repo with no code (docs, config) should
    not be asked for a linter.
+
+## Team packs
+
+A team can write a pack for the repositories it owns: its own checks, levels and topics, as data. The example
+[`examples/rulepacks/agent-ready-team`](../../examples/rulepacks/agent-ready-team) and the
+[guide](../guides/team-rule-packs.md) show how. Today a pack in `rulepacks.paths` applies to every repository of the
+deployment; scoping a pack to a team's repositories, as a team view that never changes the canonical score
+(ADR-0020 decision 6, ADR-0015), is not built yet.
 
 ## Topics
 

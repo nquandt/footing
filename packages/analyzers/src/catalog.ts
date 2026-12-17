@@ -19,6 +19,8 @@ export const factCatalog = {
   "git.default_branch.head_sha": z.string(),
   "files.tree_digest": z.string(),
   "files.present": z.record(z.string(), stringList),
+  /** Bytes of each file in `files.present`; null: over the clone's blob limit (a large file). */
+  "files.sizes": z.record(z.string(), z.number().int().nonnegative().nullable()),
   "files.content_probes": z.record(
     z.string(),
     z.object({

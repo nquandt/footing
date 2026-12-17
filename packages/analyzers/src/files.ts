@@ -3,7 +3,7 @@ import type { Analyzer, FactInput } from "@footing/ports";
 import { matchGlob } from "./glob.ts";
 
 /**
- * `files` analyzer: `files.tree_digest` and `files.present`. The patterns come from the active rule
+ * `files` analyzer: `files.tree_digest`, `files.present` and `files.sizes`. The patterns come from the active rule
  * pack(s) (every `paths` pattern used by checks), so a new file-existence check needs no analyzer change.
  */
 /** A line search from a `file-content` check; `key` is where its result is stored. */
@@ -33,18 +33,25 @@ export function filesAnalyzer(opts: {
   const captures = [...new Set(opts.captures ?? [])].sort();
   return {
     id: "files",
-    version: "0.3.0",
-    produces: ["files.tree_digest", "files.present", "files.content_probes", "files.content_ref"],
+    version: "0.4.0",
+    produces: ["files.tree_digest", "files.present", "files.sizes", "files.content_probes", "files.content_ref"],
     async run({ files }) {
       const tree = await files.tree();
       const blobs = tree.filter((e) => e.type === "blob").sort((a, b) => (a.path < b.path ? -1 : 1));
       const hash = createHash("sha256");
       for (const e of blobs) hash.update(`${e.path}\0${e.sha ?? ""}\0${e.size ?? ""}\n`);
       const present: Record<string, string[]> = {};
-      for (const p of patterns) present[p] = blobs.filter((e) => matchGlob(p, e.path)).map((e) => e.path);
+      const sizes: Record<string, number | null> = {};
+      for (const p of patterns) {
+        const hits = blobs.filter((e) => matchGlob(p, e.path));
+        present[p] = hits.map((e) => e.path);
+        // No size: a blob over the clone's blob limit (ports/git.ts), so a large file.
+        for (const e of hits) sizes[e.path] = e.size ?? null;
+      }
       const facts: FactInput[] = [
         { key: "files.tree_digest", value: `sha256:${hash.digest("hex")}`, confidence: "exact" },
         { key: "files.present", value: present, confidence: "exact" },
+        { key: "files.sizes", value: sizes, confidence: "exact" },
       ];
       if (probes.length > 0) {
         const texts = new Map<string, string | null>();
