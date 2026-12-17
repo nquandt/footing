@@ -1,4 +1,5 @@
 import {
+  type CheckDetailDto,
   type CollectJobDto,
   type ConnectionDto,
   JobsQuery,
@@ -11,12 +12,13 @@ import {
   RollupQuery,
   type RulePackDto,
   type TeamDto,
+  type TeamViewDto,
   type TopicDto,
   type TopicSummaryDto,
   type UsageDto,
 } from "@footing/api-contract";
 import type { TeamConfig } from "@footing/config";
-import type { RepoClaim } from "@footing/domain";
+import type { Assessment, CheckResult, RepoClaim } from "@footing/domain";
 import { UnavailableError } from "@footing/handoff";
 import type { CollectJobRecord, IdentityProvider, InventoryRow, Principal, Store } from "@footing/ports";
 import type { RulePack, Topic } from "@footing/rules";
@@ -365,17 +367,54 @@ export function createApp(deps: AppDeps) {
     return c.json(body);
   });
 
+  const checkDetail = (r: CheckResult): CheckDetailDto => {
+    const d = checkDefs.get(r.checkId);
+    return {
+      checkId: r.checkId,
+      status: r.status,
+      reason: r.reason,
+      evidence: r.evidence ?? null,
+      title: d?.title ?? r.checkId,
+      category: d?.category ?? "unknown",
+      level: d?.level ?? null,
+      required: d?.required ?? false,
+      topic: d?.topic ?? null,
+    };
+  };
+
+  // The team view of a repo: the newest assessment of each team pack that a team which owns the repo still names.
+  const teamViews = async (assessments: Assessment[], owning: string[]): Promise<TeamViewDto[]> => {
+    const views: TeamViewDto[] = [];
+    for (const a of assessments) {
+      const teamIds = teams.filter((t) => owning.includes(t.id) && t.packs.includes(a.packId)).map((t) => t.id);
+      if (teamIds.length === 0) continue;
+      const detail = await deps.store.read.assessmentDetail(a.id);
+      views.push({
+        teamIds,
+        assessmentId: a.id,
+        packId: a.packId,
+        packVersion: a.packVersion,
+        level: a.level,
+        levelState: a.levelState,
+        createdAt: a.createdAt,
+        checks: (detail?.results ?? []).map(checkDetail),
+      });
+    }
+    return views;
+  };
+
   app.get("/api/v1/repos/:id", async (c) => {
     const id = c.req.param("id");
     const rows = await deps.store.read.inventory();
     const row = rows.find((r) => r.repo.id === id);
     if (!row) return problem(404, "Not found", `no repository ${id}`);
-    const { snap, facts, jobs } = await deps.store.tx(async (u) => {
+    const { snap, facts, jobs, team } = await deps.store.tx(async (u) => {
       const snap = await u.snapshots.latestForRepo(id);
       return {
         snap,
         facts: snap ? await u.snapshots.facts(snap.id) : [],
         jobs: await u.collectJobs.list({ repoId: id, limit: 20 }),
+        team: await u.assessments.latestByPack(id, "policy"),
       };
     });
     const detail = row.assessment ? await deps.store.read.assessmentDetail(row.assessment.id) : null;
@@ -388,20 +427,7 @@ export function createApp(deps: AppDeps) {
       sizeKb: row.repo.sizeKb ?? null,
       firstSeenAt: row.repo.firstSeenAt,
       snapshot: snap ? { id: snap.id, commitSha: snap.commitSha, collectedAt: snap.collectedAt } : null,
-      checks: (detail?.results ?? []).map((r) => {
-        const d = checkDefs.get(r.checkId);
-        return {
-          checkId: r.checkId,
-          status: r.status,
-          reason: r.reason,
-          evidence: r.evidence ?? null,
-          title: d?.title ?? r.checkId,
-          category: d?.category ?? "unknown",
-          level: d?.level ?? null,
-          required: d?.required ?? false,
-          topic: d?.topic ?? null,
-        };
-      }),
+      checks: (detail?.results ?? []).map(checkDetail),
       facts: facts.map((f) => ({
         key: f.key,
         value: f.value ?? null,
@@ -411,6 +437,7 @@ export function createApp(deps: AppDeps) {
       })),
       history: history.map(({ repoId: _r, ...p }) => p).reverse(),
       jobs: jobs.map((j) => jobDto(j, new Map([[id, row.repo.key]]))),
+      teamViews: await teamViews(team, repoItem.teams),
     };
     return c.json(RepoDetail.parse(body));
   });

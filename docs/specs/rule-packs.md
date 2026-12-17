@@ -206,9 +206,15 @@ tell a TypeScript and Rust repo to upgrade .NET, count against its level, or off
 
 A team can write a pack for the repositories it owns: its own checks, levels and topics, as data. The example
 [`examples/rulepacks/agent-ready-team`](../../examples/rulepacks/agent-ready-team) and the
-[guide](../guides/team-rule-packs.md) show how. Today a pack in `rulepacks.paths` applies to every repository of the
-deployment; scoping a pack to a team's repositories, as a team view that never changes the canonical score
-(ADR-0020 decision 6, ADR-0015), is not built yet.
+[guide](../guides/team-rule-packs.md) show how.
+
+A pack in `rulepacks.paths` that a team names in `teams[].packs` is a team pack (ADR-0020 decision 6). The others are
+canonical. `footing assess` evaluates a team pack only for the repositories that a naming team owns (CODEOWNERS
+default owners or `repos` patterns, from the snapshot's facts), and stores the result with `evaluation: policy`.
+The inventory, the level history and the suggestions read canonical assessments only (ADR-0015).
+`AssessmentRepo.latestByPack(repoId, "policy")` gives the newest team result of each pack; the repository API gives
+it in `teamViews`. The config is refused when a team names a pack that is not loaded, or when no canonical pack is
+left. `footing pack preview <dir> [--team <id>]` evaluates a pack over the stored snapshots without a write.
 
 ## Topics
 

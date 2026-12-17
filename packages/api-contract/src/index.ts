@@ -127,6 +127,23 @@ export const CollectJobDto = z.object({
 });
 export type CollectJobDto = z.infer<typeof CollectJobDto>;
 
+/**
+ * A team's own view of a repo (ADR-0020 decision 6): the newest assessment of one team pack. It never changes the
+ * canonical level, history or suggestions.
+ */
+export const TeamViewDto = z.object({
+  /** The teams that name the pack in `teams[].packs` and own the repo. */
+  teamIds: z.array(z.string()),
+  assessmentId: z.string(),
+  packId: z.string(),
+  packVersion: z.string(),
+  level: z.number().int(),
+  levelState: LevelState,
+  createdAt: z.string(),
+  checks: z.array(CheckDetailDto),
+});
+export type TeamViewDto = z.infer<typeof TeamViewDto>;
+
 export const RepoDetail = RepoListItem.extend({
   fork: z.boolean(),
   sizeKb: z.number().nullable(),
@@ -136,6 +153,8 @@ export const RepoDetail = RepoListItem.extend({
   facts: z.array(FactDto),
   history: z.array(AssessmentPointDto),
   jobs: z.array(CollectJobDto),
+  /** Team packs evaluated for this repo. Older servers leave it out. */
+  teamViews: z.array(TeamViewDto).optional(),
 });
 export type RepoDetail = z.infer<typeof RepoDetail>;
 

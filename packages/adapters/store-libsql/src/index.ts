@@ -43,6 +43,11 @@ import {
 import { migrateLibsql } from "./migrate.ts";
 import { guard } from "./unavailable.ts";
 
+/** The newest assessment of each pack for one repo and evaluation (AssessmentRepo.latestByPack). */
+const LATEST_BY_PACK = `SELECT a.* FROM assessments a WHERE a.repo_id = ? AND a.evaluation = ? AND a.id = (
+    SELECT b.id FROM assessments b WHERE b.repo_id = a.repo_id AND b.evaluation = a.evaluation AND b.pack_id = a.pack_id
+    ORDER BY b.created_at DESC, b.id DESC LIMIT 1) ORDER BY a.pack_id`;
+
 export { migrateLibsql, splitSql } from "./migrate.ts";
 export { StoreUnavailableError, unavailable } from "./unavailable.ts";
 
@@ -505,6 +510,9 @@ function unitOfWork(q: Sql): UnitOfWork {
           evaluation,
         );
         return r ? toAssessment(r) : null;
+      },
+      async latestByPack(repoId, evaluation) {
+        return (await q.all(LATEST_BY_PACK, repoId, evaluation)).map(toAssessment);
       },
       async results(assessmentId) {
         return (await q.all("SELECT * FROM check_results WHERE assessment_id = ? ORDER BY check_id", assessmentId)).map(

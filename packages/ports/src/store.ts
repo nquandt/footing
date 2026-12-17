@@ -253,6 +253,8 @@ export interface SnapshotRepo {
 export interface AssessmentRepo {
   create(assessment: Assessment, results: CheckResult[]): Promise<void>;
   latestForRepo(repoId: string, evaluation?: "canonical" | "policy"): Promise<Assessment | null>;
+  /** The newest assessment of each pack for a repo and evaluation, by pack id (team views: `policy`). */
+  latestByPack(repoId: string, evaluation: "canonical" | "policy"): Promise<Assessment[]>;
   results(assessmentId: string): Promise<CheckResult[]>;
 }
 

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentRunClient } from "@footing/agent-run-contract";
 import type { JudgeService } from "@footing/agent-tasks";
-import { type LoadedConfig, loadConfig, resolvePath } from "@footing/config";
+import { checkTeamPacks, type LoadedConfig, loadConfig, resolvePath } from "@footing/config";
 import { execGit, type LocalGit, localConnectorModule } from "@footing/connector-local";
 import type { Connection } from "@footing/domain";
 import { gitCliClient } from "@footing/git-cli";
@@ -154,8 +154,14 @@ export function packSources(rt: Pick<Runtime, "loaded">): PackSource[] {
   return existsSync(DEFAULT_PACK_DIR) ? [packFromDir(DEFAULT_PACK_DIR)] : bundledPacks();
 }
 
+/** The loaded packs; `teams[].packs` must name loaded packs and leave one canonical (checkTeamPacks). */
 export async function loadPacks(rt: Runtime): Promise<RulePack[]> {
-  return packSources(rt).map((s) => s.pack);
+  const packs = packSources(rt).map((s) => s.pack);
+  checkTeamPacks(
+    rt.loaded.config.teams,
+    packs.map((p) => p.manifest.metadata.id),
+  );
+  return packs;
 }
 
 /** `http` defaults to the connection's budgeted client; collect passes a per-job counting wrapper of it. */

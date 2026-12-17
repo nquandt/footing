@@ -14,7 +14,8 @@ import {
   proposeCmd,
   runToolsCmd,
 } from "./local/commands.ts";
-import { reportDetail, reportTable } from "./report.ts";
+import { packPreviewCmd } from "./pack-preview.ts";
+import { reportDetail, reportTable, teamDetail } from "./report.ts";
 import { createRuntime, loadPacks, type Runtime } from "./runtime.ts";
 import { updateCmd } from "./update.ts";
 
@@ -32,6 +33,9 @@ Usage:
                                                 the new judgments)
   footing assess <path> [--force] [--rejudge]   discover + assess one local checkout (no tokens needed)
   footing report [--json]                       print the inventory with the latest results
+  footing pack preview <dir> [--team <id>]      evaluate a rule pack directory over the stored snapshots
+                                                (no collect, no write): levels and per-check counts, for
+                                                the repos of one team with --team
 
 On this computer, with the GitHub Copilot CLI (no server, no cloud; any git checkout):
   footing judge <path> [--practice <topic>] [--rejudge]
@@ -105,6 +109,7 @@ export async function main(
       pr: { type: "boolean" },
       live: { type: "boolean" },
       url: { type: "string" },
+      team: { type: "string" },
       verbose: { type: "boolean", short: "v" },
       version: { type: "boolean", short: "V" },
       help: { type: "boolean", short: "h" },
@@ -156,6 +161,12 @@ export async function main(
             });
       case "report":
         return await reportCmd(rt, Boolean(values.json));
+      case "pack":
+        if (rest[0] !== "preview" || !rest[1]) {
+          rt.out(`usage: footing pack preview <dir> [--team <id>]\n\n${USAGE}`);
+          return 2;
+        }
+        return await packPreviewCmd(rt, rest[1], values.team);
       default:
         rt.out(`unknown command: ${command}\n\n${USAGE}`);
         return 2;
@@ -217,7 +228,15 @@ async function assessCmd(rt: Runtime, opts: AssessOptions): Promise<number> {
 
 async function assessLocal(rt: Runtime, path: string, opts: Pick<AssessOptions, "force" | "rejudge">): Promise<number> {
   const r = await assessPath(rt, path, opts);
-  for (const row of await rt.store.read.inventory({ connectionId: r.connectionId })) rt.out(reportDetail(row));
+  for (const row of await rt.store.read.inventory({ connectionId: r.connectionId })) {
+    rt.out(reportDetail(row));
+    // Team packs (teams[].packs): the team's own view, after the canonical result.
+    const team = await rt.store.tx(async (u) => {
+      const latest = await u.assessments.latestByPack(row.repo.id, "policy");
+      return Promise.all(latest.map(async (a) => ({ ...a, results: await u.assessments.results(a.id) })));
+    });
+    for (const a of team) rt.out(teamDetail(a));
+  }
   return r.code;
 }
 
