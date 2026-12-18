@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { switchDevUser, useMe } from "../api/client.ts";
+import { SiteSearch } from "../ui/SiteSearch.tsx";
+import { isUnderstandPath } from "../ui/siteSearch.ts";
 import { Empty } from "../ui/states.tsx";
 import {
   readThemePreference,
@@ -16,10 +18,9 @@ import {
 // the configured mock users to see each person's view. The header's items and the page sit in the same centred
 // `.container`, so the brand and the user line up with the content's edges on wide screens.
 
+// Two paths, then the help pages (agreed draft 2026-12-17). Understand starts at Home and goes to the organization, a
+// team and a repository; those pages keep their routes, so old links still work.
 const LENSES = [
-  { to: "/home", label: "Home" },
-  { to: "/health", label: "Organization" },
-  { to: "/inventory", label: "Repos" },
   { to: "/improve", label: "Improve" },
   { to: "/guide", label: "Guide" },
   { to: "/cli", label: "CLI" },
@@ -52,6 +53,8 @@ export function Shell() {
     }
     return () => systemTheme.removeEventListener("change", updateColorScheme);
   }, [theme]);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const understand = isUnderstandPath(pathname);
   const dev = me.data?.devUsers ?? [];
   return (
     <>
@@ -63,7 +66,14 @@ export function Shell() {
           <Link to="/home" className="brand">
             Footing
           </Link>
-          <nav aria-label="Lenses">
+          <nav aria-label="Paths">
+            <Link
+              to="/home"
+              data-status={understand ? "active" : undefined}
+              aria-current={understand ? "page" : undefined}
+            >
+              Understand
+            </Link>
             {LENSES.map((l) => (
               <Link key={l.to} to={l.to}>
                 {l.label}
@@ -71,6 +81,7 @@ export function Shell() {
             ))}
             {me.data?.isAdmin && <Link to="/admin">Admin</Link>}
           </nav>
+          <SiteSearch />
           <span className="shell-user">
             <label className="theme-switch">
               <span>Theme</span>
