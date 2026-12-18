@@ -179,6 +179,53 @@ pre {
   color: var(--text-secondary);
   font-size: 0.875rem;
 }
+.site-search {
+  position: relative;
+  margin-left: auto;
+}
+.site-search + .shell-user {
+  margin-left: 0;
+}
+.site-search input {
+  width: 16rem;
+  font-size: 0.875rem;
+}
+.site-search-results {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  width: 24rem;
+  max-width: 90vw;
+  padding: 0.25rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
+  z-index: 20;
+}
+.site-search-results > div {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 0 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.site-search-results > [role="option"] > .small {
+  grid-column: 2;
+}
+.site-search-results > [aria-selected="true"] {
+  background: var(--surface-2);
+}
+.site-search-kind {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  align-self: center;
+}
+.site-search-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .theme-switch {
   display: inline-flex;
   align-items: center;
@@ -199,6 +246,14 @@ main {
     height: auto;
     gap: 0 1rem;
     padding-top: 0.5rem;
+  }
+  .site-search {
+    order: 4;
+    flex: 1 0 100%;
+    margin: 0 0 0.5rem;
+  }
+  .site-search input {
+    width: 100%;
   }
   .shell-header nav {
     order: 3;
