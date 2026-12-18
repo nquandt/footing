@@ -131,7 +131,12 @@ function CheckItem({
           <div>
             <h4>Evidence</h4>
             <p>{humanReason(c.reason, info.checkTitles)}</p>
-            {evidence && <pre className="evidence">{evidence}</pre>}
+            {evidence && (
+              <details className="small">
+                <summary>Show the raw evidence</summary>
+                <pre className="evidence">{evidence}</pre>
+              </details>
+            )}
           </div>
           <div>
             <h4>Why it matters</h4>

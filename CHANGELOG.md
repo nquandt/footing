@@ -8,6 +8,7 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 - Web: the Migration page is gone; the app is about repositories and their health. `GET /api/v1/migration` stays.
 - Web: the repository page has Snooze 30 days and Won't adopt (with a reason) on each open opportunity, the same as Improve. First step of the Understand and Improve screens (`docs/design/screens/2026-12-17-understand-improve/`).
 - Web: Improve acts on many repositories at once. Select rows of a practice (or all), then Draft, Snooze 30 days or Won't adopt (one reason for all). A bulk Draft asks once more before it starts the agent runs. Footing makes one call per repository and reports what was done, what failed and what was left out (and why).
+- Web: the repository page shows the health per rule pack (the main pack and each team pack: level, pass and open counts). The checks of the chosen pack have the filter Open, Pass or All. Each check opens to its evidence, why it matters, and, when open, Draft, Snooze and Won't adopt.
 
 ## 0.13.1
 
