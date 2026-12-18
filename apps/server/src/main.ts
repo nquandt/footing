@@ -170,7 +170,8 @@ const app = createApp({
 const server = Bun.serve({
   port: config.server.port,
   hostname: config.server.hostname,
-  development: process.env.NODE_ENV !== "production",
+  // No hot reload: Bun's HMR bundle loads @tanstack/router-core out of order (a blank page in `bun run dev`/`demo`).
+  development: process.env.NODE_ENV !== "production" ? { hmr: false, console: true } : false,
   routes: {
     "/api/*": app.fetch,
     "/healthz": app.fetch,
