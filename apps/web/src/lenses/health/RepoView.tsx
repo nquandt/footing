@@ -7,6 +7,7 @@ import { DraftAction } from "../../ui/DraftAction.tsx";
 import { DraftsList } from "../../ui/DraftsList.tsx";
 import { fmtAgo, fmtBytes, fmtDate, fmtDateTime, fmtMs, fmtValue } from "../../ui/format.ts";
 import { LevelBadge } from "../../ui/Level.tsx";
+import { PackHealth } from "../../ui/PackHealth.tsx";
 import { PinButton } from "../../ui/PinButton.tsx";
 import { goalFor, humanReason, nextStep } from "../../ui/repoStatus.ts";
 import { ScrollTable } from "../../ui/ScrollTable.tsx";
@@ -27,7 +28,8 @@ export function RepoView() {
   const suggestions = useSuggestions({ state: "open", repo: repoId });
   const teams = useTeams();
   const me = useMe();
-  const { topics, levelNames, checks: defs, checkTitles } = usePackInfo();
+  const info = usePackInfo();
+  const { topics, levelNames, checks: defs, checkTitles } = info;
 
   if (repo.isPending) return <Loading what="repository" />;
   if (repo.isError) return <ErrorNote error={repo.error} />;
@@ -35,8 +37,6 @@ export function RepoView() {
   const teamList = teams.data?.items ?? [];
   const goal = goalFor(r, teamList);
   const step = nextStep(r, defs, goal);
-  const counted = r.checks.filter((c) => c.level !== null).sort((a, b) => (a.level ?? 0) - (b.level ?? 0));
-  const hygiene = r.checks.filter((c) => c.level === null);
   const history = [...r.history].reverse();
   const levelsSeen = new Set(history.map((h) => h.level));
   const mineTeam = r.teams.some((t) => me.data?.teams.some((x) => x.id === t));
@@ -147,16 +147,13 @@ export function RepoView() {
         <ClaimDraftAction repoId={r.id} />
       </div>
 
-      <div className="card">
-        <h2>Checks</h2>
-        <CheckRows title="Count toward the level" rows={counted} topics={topics} titles={checkTitles} />
-        <CheckRows
-          title="Repo health · suggestions that don't change the level"
-          rows={hygiene}
-          topics={topics}
-          titles={checkTitles}
-        />
-      </div>
+      <PackHealth
+        r={r}
+        info={info}
+        suggestions={suggestions.data?.items ?? []}
+        teamName={(id) => teamList.find((x) => x.id === id)?.name ?? id}
+        me={me.data?.userId}
+      />
 
       <div className="card">
         <h2>Open opportunities</h2>
@@ -244,59 +241,6 @@ function NextStepBox({
         </p>
       )}
     </div>
-  );
-}
-
-function CheckRows({
-  title,
-  rows,
-  topics,
-  titles,
-}: {
-  title: string;
-  rows: CheckDetailDto[];
-  topics: ReturnType<typeof usePackInfo>["topics"];
-  titles: Map<string, string>;
-}) {
-  if (rows.length === 0) return null;
-  return (
-    <>
-      <h3 style={{ marginTop: "0.75rem" }}>{title}</h3>
-      <div className="table-wrap" style={{ border: "none" }}>
-        <table>
-          <tbody>
-            {rows.map((c) => {
-              const topic = c.topic ? topics.get(c.topic) : undefined;
-              return (
-                <tr key={c.checkId}>
-                  <th scope="row" className="wrap" style={{ width: "26%" }}>
-                    {c.title}
-                    {c.level !== null && <div className="small muted">Level {c.level}</div>}
-                  </th>
-                  <td style={{ width: "10rem" }}>
-                    <StatusChip status={c.status} />
-                  </td>
-                  <td className="wrap" style={{ width: "30%" }}>
-                    {humanReason(c.reason, titles)}
-                  </td>
-                  <td className="wrap small muted">
-                    {topic?.why}
-                    {topic && c.status === "fail" && (
-                      <>
-                        {" "}
-                        <Link to="/improve" search={{ topic: topic.id }}>
-                          How to do it
-                        </Link>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </>
   );
 }
 

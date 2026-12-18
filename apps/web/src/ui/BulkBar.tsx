@@ -70,7 +70,7 @@ export function BulkBar({ rows, topic, onDone }: Props) {
       {mode === "confirm-draft" && (
         <>
           <span>
-            Start {repoCount(drafts.run.length)} Drafts? Each one is an agent run and one pull request per repository.
+            Start a Draft in each of {repoCount(drafts.run.length)}? Each Draft is one agent run and one pull request.
           </span>
           <button type="button" className="primary" disabled={busy} onClick={() => void run("draft")}>
             {busy ? "Starting…" : "Start the Drafts"}
