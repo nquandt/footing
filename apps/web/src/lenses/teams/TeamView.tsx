@@ -84,7 +84,7 @@ export function TeamView() {
       <div className="card">
         <h2>Repos ({mine.length})</h2>
         {mine.length > 0 ? (
-          <RepoList items={mine} checks={checks} teams={[team]} showTeams={false} />
+          <RepoList items={mine} checks={checks} teams={[team]} showTeams={false} team={team.id} />
         ) : (
           <p className="muted">No repos match this team's owners yet.</p>
         )}

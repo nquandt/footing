@@ -88,6 +88,8 @@ const healthRoute = createRoute({
 const repoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/repos/$repoId",
+  // team: the team the person came from (Understand: Organization › Team › repository).
+  validateSearch: (s: Search) => pick(s, ["team"] as const),
   component: RepoView,
 });
 

@@ -5,6 +5,7 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Web: the repository page follows the Understand path. A breadcrumb shows Organization › Team › repository, and a list on the left shows the team's repositories with the open checks of each (the team you came from, `?team=`, else the repo's first team). "At its goal" no longer breaks into narrow lines.
 - Web: the header has the two paths of the agreed draft, Understand and Improve, then Guide and CLI. Understand opens Home and stays marked on the organization, team, repo list and repository pages (their addresses do not change). One search box in the header finds a repository, a team or a practice (arrow keys and Enter, or a click).
 ## 0.14.0
 
