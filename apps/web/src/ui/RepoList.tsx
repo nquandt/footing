@@ -15,12 +15,15 @@ export function RepoList({
   teams,
   showTeams = true,
   sort = "priority",
+  team,
 }: {
   items: RepoListItem[];
   checks: RulePackDto["checks"];
   teams: Array<{ id: string; name: string; targetLevel: number }>;
   showTeams?: boolean;
   sort?: HomeRepoSort;
+  /** The team page this list is on: the repository page then keeps that team in its path. */
+  team?: string;
 }) {
   const rows = sortHomeRepos(items, sort).map((r) => ({ r, step: nextStep(r, checks, goalFor(r, teams)) }));
   if (sort === "priority")
@@ -36,7 +39,7 @@ export function RepoList({
         <li key={r.id} className="repo-row">
           <PinButton repoId={r.id} name={r.name} />
           <div>
-            <Link to="/repos/$repoId" params={{ repoId: r.id }} className="name">
+            <Link to="/repos/$repoId" params={{ repoId: r.id }} search={team ? { team } : {}} className="name">
               {r.name}
             </Link>
             {r.archived && <span className="tag">archived</span>}
