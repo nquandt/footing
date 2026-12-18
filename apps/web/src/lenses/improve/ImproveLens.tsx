@@ -2,6 +2,7 @@ import type { RepoListItem, SuggestionDto } from "@footing/api-contract";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMe, usePackInfo, useRepos, useSuggestions, useTeams, useTopic } from "../../api/client.ts";
+import { BulkBar } from "../../ui/BulkBar.tsx";
 import { DraftAction } from "../../ui/DraftAction.tsx";
 import { fmtAgo } from "../../ui/format.ts";
 import { filterImproveRows, type ImproveSort, sortImproveGroups, sortImproveRows } from "../../ui/listFilters.ts";
@@ -36,6 +37,21 @@ export function ImproveLens() {
   const hasMine = myTeams.size > 0 || pins.size > 0 || ownClaims.size > 0;
   // Scope: pinned repos, my teams and my person claims; or one team or all repos.
   const scope = search.scope ?? (hasMine ? "mine" : "all");
+
+  // The selected opportunities (suggestion ids) of the open practice; a new practice starts with none.
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [checkedTopic, setCheckedTopic] = useState(search.topic);
+  if (checkedTopic !== search.topic) {
+    setCheckedTopic(search.topic);
+    setChecked(new Set());
+  }
+  const toggle = (id: string) =>
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const sort: ImproveSort = search.sort === "changed" ? "changed" : "name";
   const { groups, setAside } = useMemo(() => {
@@ -81,6 +97,8 @@ export function ImproveLens() {
   if ((repos.data ?? []).length === 0) return <NoData />;
 
   const selected = groups.find((g) => g.id === search.topic);
+  const picked = (selected?.rows ?? []).filter((row) => checked.has(row.s.id));
+  const allPicked = !!selected && selected.rows.length > 0 && picked.length === selected.rows.length;
 
   return (
     <section aria-labelledby="improve-title">
@@ -210,11 +228,24 @@ export function ImproveLens() {
             <p className="small muted">
               Start an available Draft here, then review its files and open a draft pull request from its proposal page.
             </p>
+            {selected && selected.rows.length > 0 && (
+              <BulkBar rows={picked} topic={topics.get(selected.id)} onDone={() => setChecked(new Set())} />
+            )}
             {selected && selected.rows.length > 0 ? (
               <ScrollTable label="Repositories for this practice" bare>
                 <table>
                   <thead>
                     <tr>
+                      <th scope="col">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all repositories"
+                          checked={allPicked}
+                          onChange={() =>
+                            setChecked(allPicked ? new Set() : new Set(selected.rows.map((row) => row.s.id)))
+                          }
+                        />
+                      </th>
                       <th scope="col">Repository</th>
                       <th scope="col">Namespace</th>
                       <th scope="col">Owner</th>
@@ -230,6 +261,14 @@ export function ImproveLens() {
                       const t = topics.get(s.topicId);
                       return (
                         <tr key={s.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${r.name}`}
+                              checked={checked.has(s.id)}
+                              onChange={() => toggle(s.id)}
+                            />
+                          </td>
                           <th scope="row" className="cell-name">
                             <Link className="truncate" title={r.name} to="/repos/$repoId" params={{ repoId: r.id }}>
                               {r.name}
