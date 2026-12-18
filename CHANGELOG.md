@@ -5,6 +5,7 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+- Dev: `bun run dev` and `bun run demo` show the app again. The dev server has no hot reload: Bun's HMR bundle loaded the router out of order, and the page was blank (`Cannot read properties of null (reading 'replaceRouteChunk')`). Production is not changed.
 - Web: the Migration page is gone; the app is about repositories and their health. `GET /api/v1/migration` stays.
 - Web: the repository page has Snooze 30 days and Won't adopt (with a reason) on each open opportunity, the same as Improve. First step of the Understand and Improve screens (`docs/design/screens/2026-12-17-understand-improve/`).
 - Web: Improve acts on many repositories at once. Select rows of a practice (or all), then Draft, Snooze 30 days or Won't adopt (one reason for all). A bulk Draft asks once more before it starts the agent runs. Footing makes one call per repository and reports what was done, what failed and what was left out (and why).
