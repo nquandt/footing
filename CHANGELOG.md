@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.15.0
+
 - Web: Improve has the layout of the agreed draft. The practices are a list on the left, most repos first. The chosen practice is on the right: its title and effort, the repos that could adopt it (with the bulk bar), then "About this practice". The Sort choice orders the repos.
 - Web: the repository page follows the Understand path. A breadcrumb shows Organization › Team › repository, and a list on the left shows the team's repositories with the open checks of each (the team you came from, `?team=`, else the repo's first team). "At its goal" no longer breaks into narrow lines.
 - Web: the header has the two paths of the agreed draft, Understand and Improve, then Guide and CLI. Understand opens Home and stays marked on the organization, team, repo list and repository pages (their addresses do not change). One search box in the header finds a repository, a team or a practice (arrow keys and Enter, or a click).
