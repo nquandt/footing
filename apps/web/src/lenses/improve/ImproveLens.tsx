@@ -3,6 +3,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMe, usePackInfo, useRepos, useSuggestions, useTeams, useTopic } from "../../api/client.ts";
 import { BulkBar } from "../../ui/BulkBar.tsx";
+import { repoCount } from "../../ui/bulk.ts";
 import { DraftAction } from "../../ui/DraftAction.tsx";
 import { fmtAgo } from "../../ui/format.ts";
 import { filterImproveRows, type ImproveSort, sortImproveGroups, sortImproveRows } from "../../ui/listFilters.ts";
@@ -96,6 +97,8 @@ export function ImproveLens() {
   if (suggestions.isError) return <ErrorNote error={suggestions.error} />;
   if ((repos.data ?? []).length === 0) return <NoData />;
 
+  // The agreed draft lists the practices with the most repos first; the Sort choice orders the repos of each one.
+  const byCount = [...groups].sort((a, b) => b.rows.length - a.rows.length || a.title.localeCompare(b.title));
   const selected = groups.find((g) => g.id === search.topic);
   const picked = (selected?.rows ?? []).filter((row) => checked.has(row.s.id));
   const allPicked = !!selected && selected.rows.length > 0 && picked.length === selected.rows.length;
@@ -153,166 +156,196 @@ export function ImproveLens() {
       {groups.length === 0 ? (
         <Empty>No open opportunities match these filters.</Empty>
       ) : (
-        <div className="tiles">
-          {groups.map((g) => {
-            const t = topics.get(g.id);
-            return (
-              <Link
-                key={g.id}
-                className="tile"
-                to="/improve"
-                search={(p) => ({ ...p, topic: g.id })}
-                aria-current={g.id === search.topic ? "true" : undefined}
-                style={g.id === search.topic ? { borderColor: "var(--accent)" } : undefined}
-              >
-                <div className="value">{g.rows.length}</div>
-                <div className="label">
-                  repo{g.rows.length === 1 ? "" : "s"} could adopt <strong>{t?.title ?? g.id}</strong>
-                </div>
-                <div className="hint">{t?.effort ?? ""}</div>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-
-      {search.topic && (
-        <div className="grid grid-2">
-          <div className="card">
-            {topic.isPending && <Loading what="topic" />}
-            {topic.isError && <ErrorNote error={topic.error} />}
-            {topic.data && (
+        <div className="understand improve-layout">
+          <nav className="understand-aside" aria-label="Practices">
+            <h2>Practices, most repos first</h2>
+            <ul className="team-repos practice-list">
+              {byCount.map((g) => {
+                const t = topics.get(g.id);
+                const here = g.id === search.topic;
+                return (
+                  <li key={g.id}>
+                    <Link
+                      to="/improve"
+                      search={(p) => ({ ...p, topic: g.id })}
+                      className={here ? "current" : undefined}
+                      aria-current={here ? "page" : undefined}
+                    >
+                      <span>{t?.title ?? g.id}</span>
+                      <span className="small muted">{repoCount(g.rows.length)} could adopt it</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          <div className="understand-main">
+            {!search.topic ? (
+              <p className="muted">Pick a practice to see what it is, why it helps, and which repos could adopt it.</p>
+            ) : (
               <>
-                <h2>{topic.data.title}</h2>
-                <dl className="kv" style={{ marginBottom: "0.75rem" }}>
-                  {topic.data.effort && (
-                    <>
-                      <dt>Effort</dt>
-                      <dd>{topic.data.effort}</dd>
-                    </>
-                  )}
-                  {topic.data.riskAdopt && (
-                    <>
-                      <dt>Risk of adopting</dt>
-                      <dd>{topic.data.riskAdopt}</dd>
-                    </>
-                  )}
-                  {topic.data.riskNotAdopt && (
-                    <>
-                      <dt>Risk of not adopting</dt>
-                      <dd>{topic.data.riskNotAdopt}</dd>
-                    </>
-                  )}
-                  {topic.data.blastRadius && (
-                    <>
-                      <dt>Affects</dt>
-                      <dd>{topic.data.blastRadius}</dd>
-                    </>
-                  )}
-                </dl>
-                <Markdown text={topic.data.body} />
-                {topic.data.links.length > 0 && (
-                  <p className="small">
-                    {topic.data.links.map((l) => (
-                      <a key={l.url} href={l.url} target="_blank" rel="noreferrer" style={{ marginRight: "1rem" }}>
-                        {l.title} ↗
-                      </a>
-                    ))}
+                <div className="practice-head">
+                  <p className="small muted">Improve{topic.data?.effort ? ` · ${topic.data.effort}` : ""}</p>
+                  <h2 className="practice-title">
+                    {topic.data?.title ?? topics.get(search.topic)?.title ?? search.topic}
+                  </h2>
+                  <p className="muted">
+                    The repositories below do not follow this practice yet. Draft a fix for one or many, or set them
+                    aside with a reason.
                   </p>
-                )}
+                </div>
+                <div className="card">
+                  <h2>Repos that could adopt it ({selected?.rows.length ?? 0})</h2>
+                  <p className="small muted">
+                    Start an available Draft here, then review its files and open a draft pull request from its proposal
+                    page.
+                  </p>
+                  {selected && selected.rows.length > 0 && (
+                    <BulkBar rows={picked} topic={topics.get(selected.id)} onDone={() => setChecked(new Set())} />
+                  )}
+                  {selected && selected.rows.length > 0 ? (
+                    <ScrollTable label="Repositories for this practice" bare>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th scope="col">
+                              <input
+                                type="checkbox"
+                                aria-label="Select all repositories"
+                                checked={allPicked}
+                                onChange={() =>
+                                  setChecked(allPicked ? new Set() : new Set(selected.rows.map((row) => row.s.id)))
+                                }
+                              />
+                            </th>
+                            <th scope="col">Repository</th>
+                            <th scope="col">Namespace</th>
+                            <th scope="col">Owner</th>
+                            <th scope="col">Last changed</th>
+                            <th scope="col">Taken on by</th>
+                            <th scope="col">
+                              <span className="sr-only">Actions</span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selected.rows.map(({ s, repo: r }) => {
+                            const t = topics.get(s.topicId);
+                            return (
+                              <tr key={s.id}>
+                                <td>
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Select ${r.name}`}
+                                    checked={checked.has(s.id)}
+                                    onChange={() => toggle(s.id)}
+                                  />
+                                </td>
+                                <th scope="row" className="cell-name">
+                                  <Link
+                                    className="truncate"
+                                    title={r.name}
+                                    to="/repos/$repoId"
+                                    params={{ repoId: r.id }}
+                                  >
+                                    {r.name}
+                                  </Link>
+                                </th>
+                                <td>{r.namespace}</td>
+                                <td>{r.codeowners?.defaultOwners.join(" ") || <span className="muted">–</span>}</td>
+                                <td>{fmtAgo(r.lastChangedAt)}</td>
+                                <td>
+                                  {s.assigneeId ? (
+                                    s.assigneeId === me.data?.userId ? (
+                                      "you"
+                                    ) : (
+                                      s.assigneeId
+                                    )
+                                  ) : (
+                                    <span className="muted">–</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <SuggestionActions s={s} me={me.data?.userId} />
+                                  {t?.draftable &&
+                                    (t.id === "codeowners" && !r.codeowners?.defaultOwners.length ? (
+                                      <Link to="/repos/$repoId" params={{ repoId: r.id }}>
+                                        Claim and draft CODEOWNERS
+                                      </Link>
+                                    ) : (
+                                      <DraftAction
+                                        repoId={r.id}
+                                        topicId={s.topicId}
+                                        topicTitle={t.title}
+                                        remedy={t.remedy}
+                                      />
+                                    ))}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </ScrollTable>
+                  ) : (
+                    <Empty>None in this scope.</Empty>
+                  )}
+                </div>
+                <div className="card">
+                  {topic.isPending && <Loading what="topic" />}
+                  {topic.isError && <ErrorNote error={topic.error} />}
+                  {topic.data && (
+                    <>
+                      <h2>About this practice</h2>
+                      <dl className="kv" style={{ marginBottom: "0.75rem" }}>
+                        {topic.data.effort && (
+                          <>
+                            <dt>Effort</dt>
+                            <dd>{topic.data.effort}</dd>
+                          </>
+                        )}
+                        {topic.data.riskAdopt && (
+                          <>
+                            <dt>Risk of adopting</dt>
+                            <dd>{topic.data.riskAdopt}</dd>
+                          </>
+                        )}
+                        {topic.data.riskNotAdopt && (
+                          <>
+                            <dt>Risk of not adopting</dt>
+                            <dd>{topic.data.riskNotAdopt}</dd>
+                          </>
+                        )}
+                        {topic.data.blastRadius && (
+                          <>
+                            <dt>Affects</dt>
+                            <dd>{topic.data.blastRadius}</dd>
+                          </>
+                        )}
+                      </dl>
+                      <Markdown text={topic.data.body} />
+                      {topic.data.links.length > 0 && (
+                        <p className="small">
+                          {topic.data.links.map((l) => (
+                            <a
+                              key={l.url}
+                              href={l.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ marginRight: "1rem" }}
+                            >
+                              {l.title} ↗
+                            </a>
+                          ))}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
               </>
             )}
           </div>
-          <div className="card">
-            <h2>Repos that could adopt it ({selected?.rows.length ?? 0})</h2>
-            <p className="small muted">
-              Start an available Draft here, then review its files and open a draft pull request from its proposal page.
-            </p>
-            {selected && selected.rows.length > 0 && (
-              <BulkBar rows={picked} topic={topics.get(selected.id)} onDone={() => setChecked(new Set())} />
-            )}
-            {selected && selected.rows.length > 0 ? (
-              <ScrollTable label="Repositories for this practice" bare>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">
-                        <input
-                          type="checkbox"
-                          aria-label="Select all repositories"
-                          checked={allPicked}
-                          onChange={() =>
-                            setChecked(allPicked ? new Set() : new Set(selected.rows.map((row) => row.s.id)))
-                          }
-                        />
-                      </th>
-                      <th scope="col">Repository</th>
-                      <th scope="col">Namespace</th>
-                      <th scope="col">Owner</th>
-                      <th scope="col">Last changed</th>
-                      <th scope="col">Taken on by</th>
-                      <th scope="col">
-                        <span className="sr-only">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selected.rows.map(({ s, repo: r }) => {
-                      const t = topics.get(s.topicId);
-                      return (
-                        <tr key={s.id}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              aria-label={`Select ${r.name}`}
-                              checked={checked.has(s.id)}
-                              onChange={() => toggle(s.id)}
-                            />
-                          </td>
-                          <th scope="row" className="cell-name">
-                            <Link className="truncate" title={r.name} to="/repos/$repoId" params={{ repoId: r.id }}>
-                              {r.name}
-                            </Link>
-                          </th>
-                          <td>{r.namespace}</td>
-                          <td>{r.codeowners?.defaultOwners.join(" ") || <span className="muted">–</span>}</td>
-                          <td>{fmtAgo(r.lastChangedAt)}</td>
-                          <td>
-                            {s.assigneeId ? (
-                              s.assigneeId === me.data?.userId ? (
-                                "you"
-                              ) : (
-                                s.assigneeId
-                              )
-                            ) : (
-                              <span className="muted">–</span>
-                            )}
-                          </td>
-                          <td>
-                            <SuggestionActions s={s} me={me.data?.userId} />
-                            {t?.draftable &&
-                              (t.id === "codeowners" && !r.codeowners?.defaultOwners.length ? (
-                                <Link to="/repos/$repoId" params={{ repoId: r.id }}>
-                                  Claim and draft CODEOWNERS
-                                </Link>
-                              ) : (
-                                <DraftAction repoId={r.id} topicId={s.topicId} topicTitle={t.title} remedy={t.remedy} />
-                              ))}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </ScrollTable>
-            ) : (
-              <Empty>None in this scope.</Empty>
-            )}
-          </div>
         </div>
-      )}
-      {!search.topic && groups.length > 0 && (
-        <p className="muted">Pick a practice to see what it is, why it helps, and which repos could adopt it.</p>
       )}
 
       {setAside.length > 0 && (

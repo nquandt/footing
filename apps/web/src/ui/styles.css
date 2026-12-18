@@ -232,6 +232,25 @@ pre {
   margin: 0 0 0.75rem;
   color: var(--text-secondary);
 }
+.practice-list a {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15rem;
+}
+.practice-list .small {
+  white-space: normal;
+}
+.practice-head {
+  margin-bottom: 1rem;
+}
+.practice-head p {
+  margin: 0;
+  max-width: 75ch;
+}
+.practice-title {
+  font-size: 1.5rem;
+  margin: 0.15rem 0 0.35rem;
+}
 /* Narrow screens: the page first, then the team's list. */
 @media (max-width: 960px) {
   .understand {
@@ -241,6 +260,9 @@ pre {
     position: static;
     max-height: none;
     order: 2;
+  }
+  .improve-layout .understand-aside {
+    order: 0;
   }
 }
 .site-search {
