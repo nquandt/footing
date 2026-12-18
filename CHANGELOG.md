@@ -5,6 +5,8 @@ Footing's releases. A release is a tag `v<version>` (the version in `package.jso
 
 ## Unreleased
 
+## 0.14.0
+
 - Dev: `bun run dev` and `bun run demo` show the app again. The dev server has no hot reload: Bun's HMR bundle loaded the router out of order, and the page was blank (`Cannot read properties of null (reading 'replaceRouteChunk')`). Production is not changed.
 - Web: the Migration page is gone; the app is about repositories and their health. `GET /api/v1/migration` stays.
 - Web: the repository page has Snooze 30 days and Won't adopt (with a reason) on each open opportunity, the same as Improve. First step of the Understand and Improve screens (`docs/design/screens/2026-12-17-understand-improve/`).
