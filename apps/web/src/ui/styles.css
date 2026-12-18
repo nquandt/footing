@@ -1041,3 +1041,16 @@ a.button-link:hover {
 .question-card textarea {
   width: 100%;
 }
+
+/* Improve: the bar with the actions on all selected repositories of one practice. */
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
